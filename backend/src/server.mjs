@@ -1166,10 +1166,13 @@ async function runCashIntradayScan() {
       if (cached?.level) levelsByKey.set(key, cached.level);
     }
     const prevQuotesByKey = store.latestQuotesMap();
+    const newsByKey = store.recentNewsHeadlinesMap();
+    const high252ByKey = store.high252Map();
     const benchmarkKey = 'NSE_INDEX|Nifty 50';
-    const [quotePayload, benchLtpPayload] = await Promise.all([
+    const [quotePayload, benchLtpPayload, bench5mPayload] = await Promise.all([
       upstox.getFullQuotes(universe.map((row) => row.instrument_key)),
-      upstox.getLtp([benchmarkKey]).catch(() => ({}))
+      upstox.getLtp([benchmarkKey]).catch(() => ({})),
+      upstox.getIntradayCandles({ instrumentKey: benchmarkKey, unit: 'minutes', interval: '5' }).catch(() => ({}))
     ]);
     const receivedAt = Date.now();
     const quotesByKey = new Map();
@@ -1197,18 +1200,28 @@ async function runCashIntradayScan() {
     const benchmarkChange = Number.isFinite(benchLast) && Number.isFinite(benchPrev) && benchPrev > 0 && benchLast > 0
       ? ((benchLast - benchPrev) / benchPrev) * 100
       : null;
+    const bench5mBars = normalizeHistoricalCandles(bench5mPayload?.candles ?? []);
+    const benchVwap = bench5mBars.length
+      ? bench5mBars.reduce((sum, b) => sum + ((b.high + b.low + b.close) / 3), 0) / bench5mBars.length
+      : (bench5mBars[0]?.open ?? benchStored?.open ?? null);
+    const marketAboveVwap = Number.isFinite(benchLast) && Number.isFinite(benchVwap)
+      ? benchLast >= benchVwap
+      : (benchmarkChange ?? 0) >= 0;
+
     const summary = scanCashIntradayUniverse({
       universe,
       quotesByKey,
       prevQuotesByKey,
       levelsByKey,
+      newsByKey,
+      high252ByKey,
       benchmarkChange,
+      marketAboveVwap,
       sessionFraction: istSessionFraction(),
-      limit: 32,
-      maxShorts: 9,
+      limit: 35,
       scannedAt: receivedAt
     });
-    // Stage 2: Enrich top candidates with live 5-minute intraday candles (ORB, 5m EMA9/20, RSI, volume spike).
+    // Stage 2: Verify 15m ORB breakout (09:30–10:45 window, >=2x 5m vol, >VWAP, SL <= 1.5%) and update 5-pt score.
     const enriched = new Array(summary.rows.length);
     let cursor = 0;
     await Promise.all(Array.from({ length: Math.min(16, summary.rows.length) }, async () => {
@@ -1225,14 +1238,15 @@ async function runCashIntradayScan() {
       }
     }));
     const finalRows = enriched
-      .filter(Boolean)
-      .sort((a, b) => (b.rankScore ?? 0) - (a.rankScore ?? 0) || (b.metrics?.tradedValueCrores ?? 0) - (a.metrics?.tradedValueCrores ?? 0))
+      .filter((r) => r?.eligible)
+      .sort((a, b) => Number(b.tier === 'TRADE_READY') - Number(a.tier === 'TRADE_READY')
+        || (b.score ?? 0) - (a.score ?? 0)
+        || (b.rankScore ?? 0) - (a.rankScore ?? 0)
+        || (b.metrics?.tradedValueCrores ?? 0) - (a.metrics?.tradedValueCrores ?? 0))
       .slice(0, 25);
     const strategyCounts = {
-      HOD_BREAKOUT: finalRows.filter((r) => r.strategyKey === 'HOD_BREAKOUT').length,
-      SUDDEN_PUMP: finalRows.filter((r) => r.strategyKey === 'SUDDEN_PUMP').length,
-      VWAP_PULLBACK: finalRows.filter((r) => r.strategyKey === 'VWAP_PULLBACK').length,
-      LOD_BREAKDOWN: finalRows.filter((r) => r.strategyKey === 'LOD_BREAKDOWN').length
+      ORB_15M: finalRows.length,
+      TRADE_READY: finalRows.filter((r) => r.tier === 'TRADE_READY' || (r.score ?? 0) >= 4).length
     };
     store.saveCashIntraday(finalRows);
     const meta = {
@@ -1241,13 +1255,17 @@ async function runCashIntradayScan() {
       advancing: summary.advancing,
       declining: summary.declining,
       benchmarkChange: summary.benchmarkChange,
+      marketAboveVwap,
+      niftyVwap: Number.isFinite(benchVwap) ? Number(benchVwap.toFixed(2)) : null,
+      strongSectors: summary.strongSectors,
       sessionFraction: summary.sessionFraction,
       totalEligibleLongs: summary.totalEligibleLongs,
-      totalEligibleShorts: summary.totalEligibleShorts,
-      longCount: finalRows.filter((r) => r.side === 'LONG').length,
-      shortCount: finalRows.filter((r) => r.side === 'SHORT').length,
+      totalEligibleShorts: 0,
+      longCount: finalRows.length,
+      shortCount: 0,
+      tradeReadyCount: strategyCounts.TRADE_READY,
       strategyCounts,
-      timeframe: '5m'
+      timeframe: '15m ORB · 5m'
     };
     store.saveSetting('cash_intraday_meta', JSON.stringify(meta));
     return { rows: store.latestCashIntraday(25), meta };

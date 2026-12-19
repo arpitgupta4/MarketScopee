@@ -1235,10 +1235,13 @@ function filteredIntradayRows() {
   const query = state.intradaySearch.trim().toLowerCase();
   const minRvol = Number(state.intradayMinRvol ?? 0);
   return rows.filter((row) => {
-    if (state.intradayFilter !== 'ALL' && row.strategy !== state.intradayFilter) return false;
-    if (minRvol > 0 && (row.metrics?.volumeRatio ?? 0) < minRvol) return false;
+    const m = row.metrics ?? {};
+    if (state.intradayFilter === 'TRADE_READY' && !((row.score ?? 0) >= 4 || row.tier === 'TRADE_READY')) return false;
+    if (state.intradayFilter === 'ORB_TRIGGERED' && !m.orbBreakoutTriggered) return false;
+    if (state.intradayFilter === 'NEWS' && !m.hasNews) return false;
+    if (minRvol > 0 && (m.volumeRatio ?? 0) < minRvol) return false;
     if (query) {
-      const hay = `${row.symbol} ${row.displayName} ${row.businessTheme} ${row.strategy}`.toLowerCase();
+      const hay = `${row.symbol} ${row.displayName} ${row.businessTheme} ${row.strategy} ${row.reason} ${row.newsHeadline ?? ''}`.toLowerCase();
       if (!hay.includes(query)) return false;
     }
     return true;
@@ -1264,13 +1267,13 @@ function downloadCsvFile(filename, headers, rowArrays) {
 function exportIntradayCsv() {
   const rows = filteredIntradayRows();
   if (!rows.length) { toast('No intraday rows to export.'); return; }
-  const headers = ['Symbol', 'Strategy', 'Side', 'Score', 'LTP', '1D%', '15m%', '5mVolSpike', 'RVOL', 'VWAPDiff%', 'CLV%', 'ORBHigh', 'StopLoss', 'Target1', 'TurnoverCr'];
+  const headers = ['Symbol', 'Tier', 'Score/5', 'LTP', 'Gap%', '1D%', '5mVolSpike', 'RVOL', 'ORH', 'ORL', 'VWAP', 'StopLoss', 'Risk%', 'T1(+2%)', 'T2(+3.5%)', 'Trail5mLow', 'BreakTime', 'TurnoverCr'];
   const rowArrays = rows.map((r) => {
     const m = r.metrics ?? {};
-    return [r.symbol, r.strategy, r.side, r.score, m.ltp, m.changePct, m.ret15m ?? '', m.volSpike5m ?? '', m.volumeRatio ?? '', m.vwapSpreadPct ?? '', m.rangePosition ?? '', m.orbHigh ?? '', m.stopRef ?? '', m.target1 ?? '', m.tradedValueCrores ?? ''];
+    return [r.symbol, r.tier ?? 'WATCHLIST', r.score, m.ltp, m.gapPct ?? '', m.changePct, m.volSpike5m ?? '', m.volumeRatio ?? '', m.orbHigh ?? '', m.orbLow ?? '', m.vwap ?? '', m.stopRef ?? '', m.riskPct ?? '', m.target1 ?? '', m.target2 ?? '', m.trailStop5m ?? '', m.orbBreakoutTime ?? '', m.avgTurnoverCrores ?? m.tradedValueCrores ?? ''];
   });
   const dateTag = state.exportStatus?.dataDate ?? new Date().toISOString().slice(0, 10);
-  downloadCsvFile(`intraday-cash-5m-${dateTag}.csv`, headers, rowArrays);
+  downloadCsvFile(`intraday-15m-orb-${dateTag}.csv`, headers, rowArrays);
 }
 function exportCashSignalsCsv() {
   const rows = state.cashSignals ?? [];
@@ -1346,25 +1349,56 @@ async function exportHistoryCsv() {
     if (button) { button.disabled = false; button.textContent = 'Export CSV'; }
   }
 }
+function intradaySignalCard(row, rank) {
+  const m = row.metrics ?? {};
+  const isTradeReady = row.tier === 'TRADE_READY' || ((row.score ?? 0) >= 4 && m.orbBreakoutTriggered);
+  const pct = Number(m.changePct);
+  const gap = Number(m.gapPct);
+  const percent = (value) => Number.isFinite(value) ? `${value >= 0 ? '+' : ''}${value.toFixed(2)}%` : '—';
+  const stageLabel = m.orbBreakoutTriggered
+    ? `15M ORB · BREAKOUT ${m.orbBreakoutTime ?? ''}`.trim()
+    : `15M ORB · ${isTradeReady ? 'READY' : 'FORMING'}`;
+  const theme = row.businessTheme || 'Unclassified sector';
+  const sectorSuffix = m.sectorStrong ? ` · Sector ${m.sectorAboveVwapPct ?? ''}% > VWAP` : '';
+  const checklistText = row.newsHeadline
+    ? `News: ${row.newsHeadline}`
+    : (row.reason || 'Pre-open gap + liquidity qualified');
+  const riskLabel = m.riskPct != null ? `${number.format(m.riskPct)}% (${price(m.stopRef)})` : price(m.stopRef);
+  const targetLabel = m.target1 != null && m.target2 != null ? `${price(m.target1)} / ${price(m.target2)}` : '+2% / +3.5%';
+  const volLabel = m.volSpike5m != null ? `${number.format(m.volSpike5m)}× 5m` : (m.volumeRatio == null ? '—' : `${number.format(m.volumeRatio)}× RVOL`);
+  const footLeft = [
+    m.orbHigh != null ? `ORH ${price(m.orbHigh)}` : null,
+    m.trailStop5m != null ? `Trail ${price(m.trailStop5m)}` : (m.vwap != null ? `VWAP ${price(m.vwap)}` : null)
+  ].filter(Boolean).join(' · ') || 'SL ≤ 1.5%';
+  const footRight = m.timeStopStalled
+    ? '45m +0.75% stalled · Review exit'
+    : '1/3 +2% · 1/3 +3.5% · 3:15 exit';
+  return `<article class="cash-signal-card ${isTradeReady ? 'higher' : 'building'}" data-copy-symbol="${escapeHtml(row.symbol)}" role="button" tabindex="0" title="Click card to copy ${escapeHtml(row.symbol)}"><span class="cash-signal-card-top"><span class="cash-signal-stage">${escapeHtml(stageLabel)}</span><span class="card-top-actions">${cardActionsHtml(row.symbol, row.exchangeToken)}<b>${row.score ?? 0}/5</b></span></span><span class="cash-signal-identity"><span><h3>${escapeHtml(row.symbol)}</h3><p class="cash-signal-company">${escapeHtml(row.displayName)} · ${price(m.ltp)}</p></span><span class="cash-signal-rank">#${String(rank + 1).padStart(2, '0')}</span></span><span class="cash-signal-theme"><span>${escapeHtml(theme + sectorSuffix)}</span><small>${escapeHtml(checklistText)}</small></span><span class="cash-signal-metrics"><span><small>GAP% / 1D%</small><strong class="${pct >= 0 ? 'up' : 'down'}">${percent(gap)} / ${percent(pct)}</strong></span><span><small>VOLUME</small><strong>${escapeHtml(volLabel)}</strong></span><span><small>SL (≤1.5%)</small><strong>${escapeHtml(riskLabel)}</strong></span><span><small>+2% / +3.5%</small><strong class="up">${escapeHtml(targetLabel)}</strong></span></span><span class="cash-signal-footer"><span>${escapeHtml(footLeft)}</span><span>${escapeHtml(footRight)}</span></span></article>`;
+}
 function renderCashIntraday() {
   const { rows = [], meta = null } = state.cashIntraday ?? {};
   const bench = meta?.benchmarkChange;
   const benchCls = (bench ?? 0) >= 0 ? 'up' : 'down';
+  const niftyVwapNote = meta?.marketAboveVwap == null
+    ? 'Benchmark VWAP check'
+    : meta.marketAboveVwap
+      ? `Above VWAP${meta.niftyVwap ? ` (${price(meta.niftyVwap)})` : ''} · Buyers in control`
+      : `Below VWAP${meta?.niftyVwap ? ` (${price(meta.niftyVwap)})` : ''} · Skip or size small`;
   const adv = meta?.advancing ?? 0;
   const dec = meta?.declining ?? 0;
   const advPct = adv + dec > 0 ? Math.round((adv / (adv + dec)) * 100) : null;
-  const totalEligible = (meta?.totalEligibleLongs ?? 0) + (meta?.totalEligibleShorts ?? 0);
-  $('#rail-intraday-count').textContent = rows.length ? String(rows.length) : '—';
+  const tradeReadyAll = rows.filter((r) => r.tier === 'TRADE_READY' || (r.score ?? 0) >= 4);
+  $('#rail-intraday-count').textContent = tradeReadyAll.length ? String(tradeReadyAll.length) : (rows.length ? String(rows.length) : '—');
   $('#intraday-summary').innerHTML = `
-    <article><span>NIFTY 50</span><strong class="${bench == null ? '' : benchCls}">${bench == null ? '—' : formatSignedPct(bench)}</strong><small>Benchmark baseline</small></article>
-    <article><span>TOP PICKED (MAX 25 · 5M)</span><strong>${meta ? `${rows.length} shown (${meta.longCount}L · ${meta.shortCount}S)` : '—'}</strong><small>${totalEligible ? `Best of ${number.format(totalEligible)} eligible / ${number.format(meta?.evaluated ?? 0)} scanned` : `From ${number.format(meta?.evaluated ?? 0)} quotes`}</small></article>
-    <article><span>CASH BREADTH</span><strong>${advPct == null ? '—' : `${advPct}% Advancing`}</strong><small>${number.format(adv)} up · ${number.format(dec)} down</small></article>
-    <article><span>LAST SCAN (5M FRAME)</span><strong>${meta?.scannedAt ? formatTime(meta.scannedAt) : '—'}</strong><small>Session pace ${meta?.sessionFraction == null ? '—' : `${Math.round(meta.sessionFraction * 100)}%`}</small></article>
+    <article><span>NIFTY 50 &amp; VWAP</span><strong class="${bench == null ? '' : benchCls}">${bench == null ? '—' : formatSignedPct(bench)}</strong><small>${escapeHtml(niftyVwapNote)}</small></article>
+    <article><span>TRADE READY (4–5/5 · MAX 3)</span><strong>${meta ? `${tradeReadyAll.length} ready (${rows.length} total)` : '—'}</strong><small>0.5% risk · 3 stops/day max</small></article>
+    <article><span>SECTOR &amp; BREADTH</span><strong>${advPct == null ? '—' : `${advPct}% Advancing`}</strong><small>${meta?.strongSectors ?? 0} sectors &gt; VWAP · ${number.format(adv)}↑ ${number.format(dec)}↓</small></article>
+    <article><span>LAST SCAN (15M ORB)</span><strong>${meta?.scannedAt ? formatTime(meta.scannedAt) : '—'}</strong><small>Window 09:30–10:45 IST · ${number.format(meta?.evaluated ?? 0)} scanned</small></article>
   `;
 
   const filtered = filteredIntradayRows();
   if (state.intradayView === 'table') {
-    const valOf = (r, col) => col === 'rankScore' ? (r.rankScore ?? 0) : col === 'changePct' ? (r.metrics?.changePct ?? -999) : col === 'ret15m' ? (r.metrics?.ret15m ?? -999) : col === 'volSpike5m' ? (r.metrics?.volSpike5m ?? 0) : col === 'volumeRatio' ? (r.metrics?.volumeRatio ?? 0) : col === 'vwapSpreadPct' ? (r.metrics?.vwapSpreadPct ?? -999) : (r.metrics?.tradedValueCrores ?? 0);
+    const valOf = (r, col) => col === 'rankScore' ? ((r.score ?? 0) * 100 + (r.rankScore ?? 0)) : col === 'changePct' ? (r.metrics?.changePct ?? -999) : col === 'gapPct' ? (r.metrics?.gapPct ?? -999) : col === 'volSpike5m' ? (r.metrics?.volSpike5m ?? 0) : col === 'volumeRatio' ? (r.metrics?.volumeRatio ?? 0) : col === 'vwapSpreadPct' ? (r.metrics?.vwapSpreadPct ?? -999) : (r.metrics?.avgTurnoverCrores ?? r.metrics?.tradedValueCrores ?? 0);
     const { col, dir } = state.intradaySort;
     const sorted = filtered.slice().sort((a, b) => (dir === 'asc' ? 1 : -1) * (valOf(a, col) - valOf(b, col)));
     const arrow = (c) => col === c ? (dir === 'asc' ? ' ▲' : ' ▼') : '';
@@ -1372,79 +1406,47 @@ function renderCashIntraday() {
       <div class="intraday-table-wrap">
         <table class="intraday-table">
           <thead><tr>
-            <th>#</th><th>Symbol</th><th>5m Strategy</th><th>LTP</th>
+            <th>#</th><th>Symbol</th><th>Score</th><th>LTP</th>
+            <th data-intraday-sort="gapPct">Gap%${arrow('gapPct')}</th>
             <th data-intraday-sort="changePct">1D%${arrow('changePct')}</th>
-            <th data-intraday-sort="ret15m">15m%${arrow('ret15m')}</th>
             <th data-intraday-sort="volSpike5m">5m Vol${arrow('volSpike5m')}</th>
             <th data-intraday-sort="volumeRatio">RVOL${arrow('volumeRatio')}</th>
             <th data-intraday-sort="vwapSpreadPct">VWAP%${arrow('vwapSpreadPct')}</th>
-            <th>5m ORB / EMA</th><th>SL → T1 (1.5R)</th>
-            <th data-intraday-sort="tradedValueCrores">Cr${arrow('tradedValueCrores')}</th>
+            <th>15m ORB Window</th><th>SL (≤1.5%) → T1 / T2</th>
+            <th data-intraday-sort="tradedValueCrores">Turnover${arrow('tradedValueCrores')}</th>
           </tr></thead>
           <tbody>${sorted.map((r, i) => {
             const m = r.metrics ?? {};
+            const orbText = m.orbBreakoutTriggered ? `Break ${m.orbBreakoutTime ?? ''} (> ${price(m.orbHigh)})` : `${(m.orbState ?? 'FORMING').replace('_', ' ')}`;
             return `<tr>
               <td>${i + 1}</td>
               <td><button type="button" class="backtest-symbol-btn" data-copy-symbol="${escapeHtml(r.symbol)}" title="Click to copy">${escapeHtml(r.symbol)}</button> <a class="card-action-link chart" href="${escapeHtml(upstoxChartUrl(r.symbol, r.exchangeToken))}" target="_blank" rel="noopener noreferrer">Chart</a> <button type="button" class="card-action-link" data-analyze-symbol="${escapeHtml(r.symbol)}">Analyse</button></td>
-              <td>${escapeHtml(r.strategy)} (${r.score}/5)</td>
+              <td><strong>${r.score ?? 0}/5</strong></td>
               <td>${price(m.ltp)}</td>
+              <td class="up">${formatSignedPct(m.gapPct)}</td>
               <td class="${(m.changePct ?? 0) >= 0 ? 'up' : 'down'}">${formatSignedPct(m.changePct)}</td>
-              <td class="${(m.ret15m ?? 0) >= 0 ? 'up' : 'down'}">${formatSignedPct(m.ret15m)}</td>
               <td>${m.volSpike5m == null ? '—' : `${m.volSpike5m}×`}</td>
               <td>${m.volumeRatio == null ? '—' : `${number.format(m.volumeRatio)}×`}</td>
               <td class="${(m.vwapSpreadPct ?? 0) >= 0 ? 'up' : 'down'}">${formatSignedPct(m.vwapSpreadPct)}</td>
-              <td>${escapeHtml((m.orbState ?? '').replace('_', ' '))} · ${escapeHtml(m.trend5m ?? '—')}</td>
-              <td>${price(m.stopRef)} → <span class="up">${price(m.target1)}</span></td>
-              <td>₹${number.format(m.tradedValueCrores ?? 0)}</td>
+              <td>${escapeHtml(orbText)}</td>
+              <td>${price(m.stopRef)} (${m.riskPct ?? '—'}%) → <span class="up">${price(m.target1)} / ${price(m.target2)}</span></td>
+              <td>₹${number.format(m.avgTurnoverCrores ?? m.tradedValueCrores ?? 0)} Cr</td>
             </tr>`;
           }).join('')}</tbody>
         </table>
       </div>
-    ` : '<p class="signals-empty">No intraday setups match the active filters.</p>';
+    ` : '<p class="signals-empty">No 15m ORB setups match the active filters.</p>';
     return;
   }
 
-  const longs = filtered.filter((r) => r.side === 'LONG');
-  const shorts = filtered.filter((r) => r.side === 'SHORT');
-  const card = (row) => {
-    const m = row.metrics ?? {};
-    const stratTone = row.side === 'SHORT'
-      ? 'short'
-      : row.strategy === 'Sudden Pump'
-        ? 'long pump'
-        : row.strategy === 'VWAP Pullback'
-          ? 'long pullback'
-          : 'long';
-    const pctCls = (m.changePct ?? 0) >= 0 ? 'up' : 'down';
-    const r15Cls = (m.ret15m ?? 0) >= 0 ? 'up' : 'down';
-    const burstNote = m.tickMovePct != null && m.tickMovePct >= 0.7 ? ` · ⚡${formatSignedPct(m.tickMovePct)}` : '';
-    return `
-      <article class="intraday-card ${stratTone}" data-copy-symbol="${escapeHtml(row.symbol)}" role="button" tabindex="0" title="Click card to copy ${escapeHtml(row.symbol)}">
-        <div class="intraday-card-top">
-          <span class="intraday-stage">${escapeHtml(row.strategy.toUpperCase())}${burstNote}</span>
-          <span class="card-top-actions">${cardActionsHtml(row.symbol, row.exchangeToken)}</span>
-        </div>
-        <div class="intraday-identity">
-          <h3>${escapeHtml(row.symbol)}</h3>
-          <span class="${pctCls}">${price(m.ltp)} (${formatSignedPct(m.changePct)})</span>
-        </div>
-        <p class="intraday-sub">${escapeHtml(row.businessTheme || row.displayName)} · ${escapeHtml(row.reason)}</p>
-        <div class="intraday-metrics">
-          <span><small>15M · 5M VOL</small><strong class="${r15Cls}">${formatSignedPct(m.ret15m)}</strong></span>
-          <span><small>5M RSI</small><strong>${m.rsi5m ?? '—'}</strong></span>
-          <span><small>RVOL / CLV</small><strong>${m.volumeRatio == null ? '—' : `${number.format(m.volumeRatio)}×`} · ${m.rangePosition == null ? '—' : `${Math.round(m.rangePosition)}%`}</strong></span>
-        </div>
-        <div class="intraday-footer">
-          <span>SL ${price(m.stopRef)} → T1 ${price(m.target1)}</span>
-          <span>₹${number.format(m.tradedValueCrores ?? 0)} Cr</span>
-        </div>
-      </article>
-    `;
-  };
-  const group = (title, list) => list.length ? `<section class="intraday-group"><div class="intraday-group-head"><h3>${title}</h3><span>${list.length} setups</span></div><div class="intraday-grid">${list.map(card).join('')}</div></section>` : '';
+  const readyRows = filtered.filter((r) => r.tier === 'TRADE_READY' || (r.score ?? 0) >= 4);
+  const watchRows = filtered.filter((r) => !(r.tier === 'TRADE_READY' || (r.score ?? 0) >= 4));
+  const group = (title, list, kind) => list.length
+    ? `<section class="cash-signal-group ${kind}"><div class="cash-signal-group-heading"><div><h3>${title}</h3></div><span>${list.length} selected</span></div><div class="cash-signal-grid">${list.map((item, idx) => intradaySignalCard(item, idx)).join('')}</div></section>`
+    : '';
   $('#intraday-board').innerHTML = filtered.length
-    ? `${group('Bullish Top Setups · Fresh HOD, Sudden Pumps & VWAP Pullbacks', longs)}${group('Bearish Top Setups · Fresh LOD Breakdowns', shorts)}`
-    : `<p class="signals-empty">${rows.length ? 'No intraday setups match the active filters.' : 'Click Scan Intraday Now to screen top Cash setups.'}</p>`;
+    ? `${group('Top Picks · Trade Ready (4–5/5 · Take Top 2–3)', readyRows, 'now')}${group('15m ORB Watchlist & Forming Setups', watchRows, 'building')}`
+    : `<p class="signals-empty">${rows.length ? 'No 15m ORB setups match the active filters.' : 'No stocks currently pass ₹100+ · ₹100 Cr+ · Gap +0.5–4% · 15m ORB (09:30–10:45 IST) · SL ≤ 1.5%.'}</p>`;
 }
 async function loadCashIntraday({ autoScanIfEmpty = false } = {}) {
   try {
@@ -1452,7 +1454,7 @@ async function loadCashIntraday({ autoScanIfEmpty = false } = {}) {
     state.cashIntraday = data;
     for (const r of data.rows ?? []) state.intradaySeenTop.add(`${r.symbol}:${r.strategy}`);
     renderCashIntraday();
-    if (autoScanIfEmpty && (!data.rows?.length || (data.meta?.scannedAt && Date.now() - data.meta.scannedAt > 60_000))) {
+    if (autoScanIfEmpty && (!data.rows?.length || (data.meta?.scannedAt && Date.now() - data.meta.scannedAt > 300_000))) {
       await scanCashIntraday({ silent: true });
     }
   } catch (error) {
@@ -1464,15 +1466,15 @@ async function scanCashIntraday({ silent = false } = {}) {
   if (btn) { btn.disabled = true; btn.textContent = 'Scanning 5m…'; }
   try {
     const data = await api('/api/cash/intraday/scan', { method: 'POST' });
-    const freshHits = (data.rows ?? []).filter((r) => (r.strategy === 'Sudden Pump' || r.strategy === 'Fresh HOD Breakout') && !state.intradaySeenTop.has(`${r.symbol}:${r.strategy}`));
+    const freshHits = (data.rows ?? []).filter((r) => (r.tier === 'TRADE_READY' || (r.score ?? 0) >= 4) && !state.intradaySeenTop.has(`${r.symbol}:${r.strategy}`));
     if (state.intradaySeenTop.size > 0 && freshHits.length) {
       if (state.intradaySound) playIntradayAlertChime();
-      toast(`⚡ New 5m ${freshHits[0].strategy}: ${freshHits.map((h) => h.symbol).slice(0, 3).join(', ')}`);
+      toast(`⚡ New 15m ORB (${freshHits[0].score}/5): ${freshHits.map((h) => h.symbol).slice(0, 3).join(', ')}`);
     }
     for (const r of data.rows ?? []) state.intradaySeenTop.add(`${r.symbol}:${r.strategy}`);
     state.cashIntraday = data;
     renderCashIntraday();
-    if (!silent) toast(`5m Intraday scan ready: ${data.meta?.longCount ?? 0} longs, ${data.meta?.shortCount ?? 0} shorts.`);
+    if (!silent) toast(`15m ORB scan ready: ${data.meta?.tradeReadyCount ?? 0} trade-ready (${data.meta?.longCount ?? 0} total).`);
   } catch (error) {
     if (!silent && state.activeView === 'intraday') toast(`Intraday scan failed: ${error.message}`);
   } finally {
@@ -2361,4 +2363,4 @@ $('#strategies-board').addEventListener('keydown', (event) => {
   copySymbol(event.target.dataset.copySymbol, event.target);
 });
 let intradayTickCounter = 0;
-renderOptionChainHeaders(); openView(location.hash.slice(1), { updateHash: false }); loadDashboard(); loadPinnedWatchlist(); loadAlerts({ notify: false }); loadOverviewIndexes(); loadSignals(); loadCashSignals(); const dashboardRefreshTimer = setInterval(loadDashboard, 5_000); const workspaceRefreshTimer = setInterval(() => { if (state.activeView === 'overview') loadOverviewIndexes(); if (state.activeView === 'signals') loadSignals(); if (state.activeView === 'cash-signals') loadCashSignals(); if (state.activeView === 'intraday' && state.intradayAutoRefresh && (++intradayTickCounter % 3 === 0)) scanCashIntraday({ silent: true }); if (state.activeView === 'backtest') loadSignalHistory(); if (state.activeView === 'news') loadNews(); if (state.activeView === 'data') { loadFiiDii(); loadBreadthHeatmap(); } if (state.activeView === 'settings') { loadCashHistorySettings(); loadAutoScanSettings(); } }, 5_000);
+renderOptionChainHeaders(); openView(location.hash.slice(1), { updateHash: false }); loadDashboard(); loadPinnedWatchlist(); loadAlerts({ notify: false }); loadOverviewIndexes(); loadSignals(); loadCashSignals(); const dashboardRefreshTimer = setInterval(loadDashboard, 5_000); const workspaceRefreshTimer = setInterval(() => { if (state.activeView === 'overview') loadOverviewIndexes(); if (state.activeView === 'signals') loadSignals(); if (state.activeView === 'cash-signals') loadCashSignals(); if (state.activeView === 'intraday' && state.intradayAutoRefresh && (++intradayTickCounter % 60 === 0)) scanCashIntraday({ silent: true }); if (state.activeView === 'backtest') loadSignalHistory(); if (state.activeView === 'news') loadNews(); if (state.activeView === 'data') { loadFiiDii(); loadBreadthHeatmap(); } if (state.activeView === 'settings') { loadCashHistorySettings(); loadAutoScanSettings(); } }, 5_000);

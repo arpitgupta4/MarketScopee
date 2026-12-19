@@ -569,6 +569,18 @@ export function openStore(path) {
     ORDER BY n.published_at_ms DESC
     LIMIT :limit
   `);
+  const listRecentNewsByKey = db.prepare(`
+    SELECT instrument_key, heading, published_at_ms
+    FROM news_article
+    WHERE published_at_ms >= :cutoff
+    ORDER BY published_at_ms DESC
+  `);
+  const listHigh252ByKey = db.prepare(`
+    SELECT instrument_key, MAX(high_paise) AS max_high_paise
+    FROM daily_candle
+    WHERE trading_date >= :sinceDate
+    GROUP BY instrument_key
+  `);
   const putFiiDiiActivity = db.prepare(`
     INSERT INTO fii_dii_activity (trading_date, fii_buy_crore_paise, fii_sell_crore_paise, dii_buy_crore_paise, dii_sell_crore_paise, fetched_at_ms)
     VALUES (:tradingDate, :fiiBuyCrorePaise, :fiiSellCrorePaise, :diiBuyCrorePaise, :diiSellCrorePaise, :fetchedAt)
@@ -924,6 +936,23 @@ export function openStore(path) {
         thumbnail: row.thumbnail, publishedAt: row.published_at_ms, fetchedAt: row.fetched_at_ms,
         symbol: row.symbol, displayName: row.display_name, segment: row.segment
       }));
+    },
+    recentNewsHeadlinesMap(cutoffMs = Date.now() - 3 * 86_400_000) {
+      const map = new Map();
+      for (const row of listRecentNewsByKey.all({ cutoff: cutoffMs })) {
+        if (row.instrument_key && !map.has(row.instrument_key)) {
+          map.set(row.instrument_key, { heading: row.heading, publishedAt: row.published_at_ms });
+        }
+      }
+      return map;
+    },
+    high252Map(sinceDate = new Date(Date.now() - 370 * 86_400_000).toISOString().slice(0, 10)) {
+      const map = new Map();
+      for (const row of listHigh252ByKey.all({ sinceDate })) {
+        const high = fromPaise(row.max_high_paise);
+        if (row.instrument_key && high != null) map.set(row.instrument_key, high);
+      }
+      return map;
     },
     saveFiiDiiActivity(rows, fetchedAt = Date.now()) {
       db.exec('BEGIN');

@@ -12,6 +12,12 @@ function pctChange(current, base) {
   return ((current - base) / base) * 100;
 }
 
+function mean(values) {
+  const valid = values.filter(Number.isFinite);
+  if (!valid.length) return null;
+  return valid.reduce((sum, v) => sum + v, 0) / valid.length;
+}
+
 function median(values) {
   const sorted = values.filter(Number.isFinite).slice().sort((a, b) => a - b);
   if (!sorted.length) return null;
@@ -50,70 +56,100 @@ function computeRsi(closes, period = 14) {
   return 100 - 100 / (1 + avgGain / avgLoss);
 }
 
+const istClockFmt = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Kolkata',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false
+});
+
+function parseIstMinutes(timestamp) {
+  if (!timestamp) return null;
+  const str = String(timestamp);
+  if (/\+05:30$/.test(str) && str.length >= 16) {
+    const hh = Number(str.slice(11, 13));
+    const mm = Number(str.slice(14, 16));
+    if (Number.isFinite(hh) && Number.isFinite(mm)) return hh * 60 + mm;
+  }
+  const ms = Date.parse(str);
+  if (!Number.isFinite(ms)) return null;
+  const [hh, mm] = istClockFmt.format(new Date(ms)).split(':').map(Number);
+  return Number.isFinite(hh) && Number.isFinite(mm) ? hh * 60 + mm : null;
+}
+
+function formatIstHm(minutes) {
+  if (minutes == null || !Number.isFinite(minutes)) return null;
+  const hh = Math.floor(minutes / 60) % 24;
+  const mm = minutes % 60;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+export const INTRADAY_MIN_PRICE = Number(process.env.CASH_INTRADAY_MIN_PRICE ?? 100);
+export const INTRADAY_MIN_DAILY_TURNOVER = Number(process.env.CASH_INTRADAY_MIN_TURNOVER ?? 1_000_000_000); // ₹100 Cr
+export const INTRADAY_MIN_ADR_PCT = Number(process.env.CASH_INTRADAY_MIN_ADR_PCT ?? 2.8);
+export const INTRADAY_MAX_STOP_PCT = 1.5;
+
 /**
- * Analyzes live 5-minute intraday OHLCV candles for ORB (first 15m), 5m EMA9/EMA20, RSI14,
- * 5m volume spike (vs session median bar volume), 15m burst momentum, and ATR/swing stop + R:R targets.
+ * Computes sector breadth (% of stocks trading above VWAP and avg intraday % change per businessTheme).
  */
-export function analyzeFiveMinuteCandles(candles = [], { ltp = null, vwap = null, side = 'LONG' } = {}) {
-  const valid = (candles ?? []).filter((c) => finite(c?.close) > 0 && finite(c?.open) > 0 && finite(c?.high) > 0 && finite(c?.low) > 0);
+export function computeSectorIntradayStrength(universe = [], quotesByKey = new Map()) {
+  const buckets = new Map();
+  for (const stock of universe) {
+    const key = stock.instrument_key ?? stock.instrumentKey;
+    const theme = String(stock.business_theme ?? stock.businessTheme ?? stock.sector ?? '').trim();
+    if (!key || !theme) continue;
+    const q = quotesByKey.get(key);
+    const ltp = finite(q?.last_price ?? q?.lastPrice);
+    const vwap = finite(q?.average_price);
+    const prev = finite(q?.prev_close_price ?? q?.cp ?? q?.ohlc?.close);
+    if (!(ltp > 0)) continue;
+    const bucket = buckets.get(theme) ?? { total: 0, aboveVwap: 0, changes: [] };
+    bucket.total += 1;
+    if (vwap > 0 && ltp > vwap) bucket.aboveVwap += 1;
+    if (prev > 0) bucket.changes.push(((ltp - prev) / prev) * 100);
+    buckets.set(theme, bucket);
+  }
+  const result = new Map();
+  for (const [theme, b] of buckets.entries()) {
+    const aboveVwapPct = b.total > 0 ? round((b.aboveVwap / b.total) * 100, 1) : 0;
+    const avgChange = round(mean(b.changes), 2) ?? 0;
+    result.set(theme, {
+      theme,
+      total: b.total,
+      aboveVwap: b.aboveVwap,
+      aboveVwapPct,
+      avgChange,
+      strong: b.total >= 2 && aboveVwapPct >= 55 && avgChange > 0
+    });
+  }
+  return result;
+}
+
+/**
+ * Analyzes 5-minute intraday OHLCV candles specifically for the 15-min Opening Range Breakout (09:15–09:30 ORB),
+ * 09:30–10:45 IST entry window with >=2x volume + >VWAP, trailing 5m low, and 45-min +0.75% progress.
+ */
+export function analyzeFiveMinuteCandles(candles = [], { ltp = null, vwap = null } = {}) {
+  const valid = (candles ?? [])
+    .filter((c) => finite(c?.close) > 0 && finite(c?.open) > 0 && finite(c?.high) > 0 && finite(c?.low) > 0)
+    .slice()
+    .sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
   if (valid.length < 3) {
     return { available: false, barCount: valid.length, bars5m: [] };
   }
 
-  const closes = valid.map((c) => Number(c.close));
-  const lastBar = valid.at(-1);
-  const currentPrice = finite(ltp) ?? lastBar.close;
-
-  // 15-min Opening Range Breakout = first three 5m candles (09:15, 09:20, 09:25)
-  const orbSlice = valid.slice(0, Math.min(3, valid.length));
-  const orbHigh = Math.max(...orbSlice.map((c) => Number(c.high)));
-  const orbLow = Math.min(...orbSlice.map((c) => Number(c.low)));
-  const orbState = currentPrice > orbHigh
-    ? 'ABOVE_ORB'
-    : currentPrice < orbLow
-      ? 'BELOW_ORB'
-      : 'INSIDE_ORB';
-  const freshOrbBreakUp = valid.length > 3
-    && currentPrice > orbHigh
-    && valid.slice(-4, -1).some((c) => Number(c.close) <= orbHigh);
-  const freshOrbBreakDown = valid.length > 3
-    && currentPrice < orbLow
-    && valid.slice(-4, -1).some((c) => Number(c.close) >= orbLow);
-
-  const ema9 = computeEma(closes, 9);
-  const ema20 = computeEma(closes, 20);
-  const rsi5m = computeRsi(closes, 14);
-  const trend5m = ema9 != null && ema20 != null
-    ? (currentPrice > ema9 && ema9 > ema20 ? 'UPTREND' : currentPrice < ema9 && ema9 < ema20 ? 'DOWNTREND' : 'MIXED')
-    : 'MIXED';
-
-  // Skip first 09:15 opening auction bar when computing baseline 5m bar volume
-  const baselineSlice = valid.length > 4 ? valid.slice(1, -1) : valid.slice(0, -1);
-  const baselineVol = median(baselineSlice.map((c) => finite(c.volume) ?? 0).filter((v) => v > 0));
-  const recentVols = valid.slice(-2).map((c) => finite(c.volume) ?? 0);
-  const peakRecentVol = Math.max(...recentVols, 0);
-  const volSpike5m = baselineVol && baselineVol > 0 ? peakRecentVol / baselineVol : null;
-
-  const ref15mOpen = valid[Math.max(0, valid.length - 3)].open;
-  const ret15m = pctChange(currentPrice, ref15mOpen);
-  const ret5m = pctChange(currentPrice, lastBar.open);
-
-  // Recent 6-bar range compression (flag tightness before breakout)
-  const flagSlice = valid.slice(-Math.min(6, valid.length));
-  const flagHigh = Math.max(...flagSlice.map((c) => Number(c.high)));
-  const flagLow = Math.min(...flagSlice.map((c) => Number(c.low)));
-  const flagRangePct = flagLow > 0 ? ((flagHigh - flagLow) / flagLow) * 100 : null;
-
-  // Compute running cumulative intraday VWAP series for 5m chart overlay
   let cumPV = 0;
   let cumVol = 0;
-  const enrichedBars = valid.map((c) => {
+  const enrichedBars = valid.map((c, idx) => {
     const vol = Math.max(finite(c.volume) ?? 0, 0);
     const typ = (Number(c.high) + Number(c.low) + Number(c.close)) / 3;
     cumPV += typ * vol;
     cumVol += vol;
+    const istMin = parseIstMinutes(c.timestamp);
     return {
-      t: String(c.timestamp).slice(11, 16) || String(c.timestamp),
+      idx,
+      istMin,
+      t: istMin != null ? formatIstHm(istMin) : (String(c.timestamp).slice(11, 16) || String(c.timestamp)),
       o: round(Number(c.open)),
       h: round(Number(c.high)),
       l: round(Number(c.low)),
@@ -123,47 +159,121 @@ export function analyzeFiveMinuteCandles(candles = [], { ltp = null, vwap = null
     };
   });
 
-  // Practical structural 5m Stop & 1.5R / 2.5R targets
-  const swingLow5m = Math.min(...valid.slice(-Math.min(4, valid.length)).map((c) => Number(c.low)));
-  const swingHigh5m = Math.max(...valid.slice(-Math.min(4, valid.length)).map((c) => Number(c.high)));
-  const vwapPrice = finite(vwap) ?? enrichedBars.at(-1)?.vwap ?? currentPrice;
-  const stop5m = side === 'SHORT'
-    ? round(Math.min(Math.max(swingHigh5m * 1.001, vwapPrice * 1.001), currentPrice * 1.022), 2)
-    : round(Math.max(Math.min(swingLow5m * 0.999, vwapPrice * 0.999), currentPrice * 0.978), 2);
-  const risk = Math.max(Math.abs(currentPrice - (stop5m ?? currentPrice)), currentPrice * 0.004);
-  const target1 = round(side === 'SHORT' ? currentPrice - risk * 1.5 : currentPrice + risk * 1.5, 2);
-  const target2 = round(side === 'SHORT' ? currentPrice - risk * 2.5 : currentPrice + risk * 2.5, 2);
-  const riskPct = round((risk / currentPrice) * 100, 2);
+  // Opening range = 09:15–09:30 IST (candles starting 09:15, 09:20, 09:25) or first 3 valid candles
+  const morningOrb = enrichedBars.filter((b) => b.istMin != null && b.istMin >= 555 && b.istMin < 570);
+  const orbSlice = morningOrb.length >= 2 ? morningOrb : enrichedBars.slice(0, Math.min(3, enrichedBars.length));
+  const orbHigh = Math.max(...orbSlice.map((b) => b.h));
+  const orbLow = Math.min(...orbSlice.map((b) => b.l));
+  const orbEndIdx = orbSlice.at(-1)?.idx ?? 2;
+
+  const closes = enrichedBars.map((b) => b.c);
+  const lastBar = enrichedBars.at(-1);
+  const currentPrice = finite(ltp) ?? lastBar.c;
+  const liveVwap = finite(vwap) ?? lastBar.vwap ?? currentPrice;
+
+  const orbState = currentPrice > orbHigh
+    ? 'ABOVE_ORB'
+    : currentPrice < orbLow
+      ? 'BELOW_ORB'
+      : 'INSIDE_ORB';
+
+  const ema9 = computeEma(closes, 9);
+  const ema20 = computeEma(closes, 20);
+  const rsi5m = computeRsi(closes, 14);
+  const trend5m = ema9 != null && ema20 != null
+    ? (currentPrice > ema9 && ema9 > ema20 ? 'UPTREND' : currentPrice < ema9 && ema9 < ema20 ? 'DOWNTREND' : 'MIXED')
+    : 'MIXED';
+
+  // Detect 15m ORB breakout bars in the 09:30–10:45 IST window (570 <= istMin < 645) vs late breakouts.
+  let windowBreakout = null;
+  let lateBreakout = null;
+  const hasIstClock = enrichedBars.some((b) => b.istMin != null && b.istMin >= 555 && b.istMin <= 930);
+
+  for (let i = orbEndIdx + 1; i < enrichedBars.length; i += 1) {
+    const bar = enrichedBars[i];
+    // Baseline 5m volume from prior settled bars after the opening 09:15 bar
+    const priorVols = enrichedBars.slice(Math.min(1, i), i).map((b) => b.v).filter((v) => v > 0);
+    const baseline = priorVols.length ? median(priorVols) : (i > 0 ? enrichedBars[i - 1].v : 0);
+    const spike = baseline > 0 ? bar.v / baseline : null;
+    const isBreak = bar.c > orbHigh && bar.c > bar.vwap && (spike == null || spike >= 2.0);
+    if (!isBreak) continue;
+
+    const inTimeWindow = hasIstClock && bar.istMin != null
+      ? (bar.istMin >= 570 && bar.istMin < 645)
+      : (bar.idx <= 17);
+    if (inTimeWindow && !windowBreakout) {
+      windowBreakout = { bar, spike: round(spike) };
+    } else if (!inTimeWindow && !windowBreakout && !lateBreakout) {
+      lateBreakout = { bar, spike: round(spike) };
+    }
+  }
+
+  const allBaselineSlice = enrichedBars.length > 4 ? enrichedBars.slice(1, -1) : enrichedBars.slice(0, -1);
+  const allBaselineVol = median(allBaselineSlice.map((b) => b.v).filter((v) => v > 0));
+  const lastVolSpike = allBaselineVol > 0 ? Math.max(...enrichedBars.slice(-2).map((b) => b.v)) / allBaselineVol : null;
+  const orbBreakoutVolSpike = windowBreakout?.spike ?? round(lastVolSpike);
+
+  const ret15m = pctChange(currentPrice, enrichedBars[Math.max(0, enrichedBars.length - 3)].o);
+  const ret5m = pctChange(currentPrice, lastBar.o);
+
+  const entryPrice = windowBreakout?.bar.c ?? currentPrice;
+  const stopCandidates = [orbLow, liveVwap].filter((v) => v > 0 && v < entryPrice);
+  const stopLoss = round(stopCandidates.length ? Math.max(...stopCandidates) : orbLow, 2);
+  const stopSource = stopLoss === round(liveVwap, 2) && liveVwap > orbLow ? 'VWAP' : 'ORB Low';
+  const riskPct = entryPrice > 0 && stopLoss != null ? round(((entryPrice - stopLoss) / entryPrice) * 100, 2) : null;
+  const riskValid = riskPct != null && riskPct > 0 && riskPct <= INTRADAY_MAX_STOP_PCT;
+
+  const target1 = round(entryPrice * 1.02, 2);  // +2.0% (1/3)
+  const target2 = round(entryPrice * 1.035, 2); // +3.5% (1/3)
+  const timeStopTarget = round(entryPrice * 1.0075, 2); // +0.75% within 45 min
+  const trailStop5m = enrichedBars.length >= 2 ? round(enrichedBars[enrichedBars.length - 2].l, 2) : round(orbLow, 2);
+
+  // Check 45-min progress rule (+0.75% within 45 min = 9 bars after breakout)
+  let timeStopStalled = false;
+  if (windowBreakout) {
+    const startIdx = windowBreakout.bar.idx + 1;
+    const afterBars = enrichedBars.slice(startIdx, startIdx + 9);
+    if (afterBars.length >= 9) {
+      const maxHighAfter = Math.max(...afterBars.map((b) => b.h));
+      if (maxHighAfter < timeStopTarget) timeStopStalled = true;
+    }
+  }
 
   return {
     available: true,
-    barCount: valid.length,
+    barCount: enrichedBars.length,
     orbHigh: round(orbHigh),
     orbLow: round(orbLow),
     orbState,
-    freshOrbBreakUp,
-    freshOrbBreakDown,
+    orbBreakoutTriggered: Boolean(windowBreakout),
+    orbBreakoutTime: windowBreakout?.bar.t ?? null,
+    orbBreakoutPrice: windowBreakout?.bar.c ?? null,
+    orbBreakoutVolSpike,
+    lateBreakoutOnly: Boolean(lateBreakout && !windowBreakout),
+    lateBreakoutTime: lateBreakout?.bar.t ?? null,
     ema9: round(ema9),
     ema20: round(ema20),
     rsi5m: round(rsi5m, 1),
     trend5m,
-    volSpike5m: round(volSpike5m),
+    volSpike5m: round(orbBreakoutVolSpike ?? lastVolSpike),
     ret5m: round(ret5m),
     ret15m: round(ret15m),
-    flagRangePct: round(flagRangePct),
-    stop5m,
+    stop5m: stopLoss,
+    stopSource,
+    trailStop5m,
     target1,
     target2,
+    timeStopTarget,
+    timeStopStalled,
     riskPct,
-    bars5m: enrichedBars.slice(-40)
+    riskValid,
+    bars5m: enrichedBars.slice(-40).map(({ t, o, h, l, c, v, vwap: bv }) => ({ t, o, h, l, c, v, vwap: bv }))
   };
 }
 
-const minMedianTurnover = Number(process.env.CASH_INTRADAY_MIN_MEDIAN_TURNOVER ?? 20_000_000); // ₹2 Cr
-const minIntradayTurnover = Number(process.env.CASH_INTRADAY_MIN_VALUE ?? 50_000_000); // ₹5 Cr
-
 /**
- * Evaluates one stock's live full quote + previous tick + daily baseline across 4 focused intraday strategies.
+ * Stage 1: Screens live bulk quotes against Step 1 (price, ₹100 Cr turnover, >=2.8% ADR, Stage-2 uptrend,
+ * 0.5–4% gap-up open) and Step 2 (above VWAP, outperforming Nifty, sector/news/52W readiness).
  */
 export function analyzeCashIntradayQuote({
   symbol,
@@ -175,6 +285,10 @@ export function analyzeCashIntradayQuote({
   prevQuote = null,
   level = null,
   benchmarkChange = null,
+  marketAboveVwap = true,
+  sectorStat = null,
+  newsInfo = null,
+  high252 = null,
   sessionFraction = 1,
   nowMs = Date.now()
 }) {
@@ -195,123 +309,92 @@ export function analyzeCashIntradayQuote({
   const range = effectiveHigh - effectiveLow;
   const rangePosition = range > 0 ? ((ltp - effectiveLow) / range) * 100 : 50;
   const dayRangePct = effectiveLow > 0 ? (range / effectiveLow) * 100 : 0;
-  const distFromHighPct = effectiveHigh > 0 ? ((effectiveHigh - ltp) / effectiveHigh) * 100 : 99;
-  const distFromLowPct = effectiveLow > 0 ? ((ltp - effectiveLow) / effectiveLow) * 100 : 99;
 
+  const gapPct = pctChange(open, prevClose);
   const changePct = pctChange(ltp, prevClose);
   const openChangePct = pctChange(ltp, open);
   const vwapSpreadPct = pctChange(ltp, vwap);
   const effectiveFraction = Number.isFinite(sessionFraction) && sessionFraction > 0 && sessionFraction < 1
-    ? Math.max(sessionFraction, 0.12)
+    ? Math.max(sessionFraction, 0.08)
     : 1;
   const projectedVolume = volume / effectiveFraction;
-  const medianVol = finite(level?.medianVolume);
-  const volumeRatio = medianVol && medianVol > 0 ? projectedVolume / medianVol : null;
+  const avgVol20 = finite(level?.avgVol20 ?? level?.medianVolume);
+  const volumeRatio = avgVol20 && avgVol20 > 0 ? projectedVolume / avgVol20 : null;
   const tradedValue = volume * (vwap || ltp);
-  const medianTurnover = finite(level?.medianTurnover);
-  const hasBaseline = medianTurnover != null;
-  const liquid = (!hasBaseline || medianTurnover >= minMedianTurnover) && tradedValue >= minIntradayTurnover;
+  const turnover20 = Math.max(finite(level?.avgTurnover20) ?? 0, finite(level?.medianTurnover) ?? 0) || null;
+
+  // Step 1 pre-open / universe conditions
+  const priceOk = ltp >= INTRADAY_MIN_PRICE && open >= INTRADAY_MIN_PRICE;
+  const liquidityOk = turnover20 != null
+    ? turnover20 >= INTRADAY_MIN_DAILY_TURNOVER
+    : tradedValue >= 200_000_000;
+
+  const bars = level?.recentBars ?? [];
+  const adrFromBars = bars.length
+    ? mean(bars.slice(-20).map((b) => ((b.l ?? b.low) > 0 ? (((b.h ?? b.high) - (b.l ?? b.low)) / (b.l ?? b.low)) * 100 : null)))
+    : null;
+  const atrPct = level?.atr14 && prevClose > 0 ? (level.atr14 / prevClose) * 100 : null;
+  const typicalAdrPct = finite(level?.avgDailyRangePct) ?? adrFromBars ?? (atrPct != null ? atrPct * 1.15 : null);
+  const volatileMoverOk = typicalAdrPct != null ? typicalAdrPct >= INTRADAY_MIN_ADR_PCT : dayRangePct >= 2.5;
+
+  const uptrendOk = level?.ema50 != null ? ltp > level.ema50 : (changePct ?? 0) > 0;
+  const gapOk = gapPct != null && gapPct >= 0.5 && gapPct <= 4.0;
+  const aboveVwapOk = vwapSpreadPct != null && vwapSpreadPct > 0;
+  const relativeChange = benchmarkChange != null && changePct != null ? changePct - benchmarkChange : null;
+  const outperformingNifty = relativeChange == null || relativeChange > 0;
 
   const prevLast = finite(prevQuote?.lastPrice ?? prevQuote?.last_price);
   const prevAgeMs = prevQuote?.receivedAt ? nowMs - Number(prevQuote.receivedAt) : null;
   const recentPrev = prevLast != null && prevLast > 0 && (prevAgeMs == null || (prevAgeMs > 0 && prevAgeMs <= 25 * 60_000));
   const tickMovePct = recentPrev ? pctChange(ltp, prevLast) : null;
 
-  const buyQty = finite(quote?.total_buy_quantity) ?? 0;
-  const sellQty = finite(quote?.total_sell_quantity) ?? 0;
-  const bookTotal = buyQty + sellQty;
-  const buyRatio = bookTotal > 0 ? buyQty / bookTotal : null;
-  const relativeChange = benchmarkChange != null && changePct != null ? changePct - benchmarkChange : null;
+  // Step 6: 5-point discipline components (pre-5m; 5m breakout volume upgrades heavyEarlyVol in Stage 2)
+  const resolvedHigh252 = finite(high252 ?? level?.high252 ?? level?.priorTwentyHigh);
+  const near52wPct = resolvedHigh252 && resolvedHigh252 > 0 ? (ltp / resolvedHigh252) * 100 : null;
+  const prevHigh = finite(level?.previousHigh);
 
-  const notOverextended = changePct != null && Math.abs(changePct) <= 11;
-  const activeExpansion = dayRangePct >= 1.3;
-  const strongLongRvol = volumeRatio == null ? tradedValue >= 100_000_000 : volumeRatio >= 1.5;
-  const strongShortRvol = volumeRatio == null ? tradedValue >= 100_000_000 : volumeRatio >= 1.8;
+  const hasNews = Boolean(newsInfo?.heading);
+  const gapAbovePrevHigh = prevHigh != null ? open > prevHigh : false;
+  const sectorStrong = Boolean(sectorStat?.strong);
+  const heavyEarlyVol = (volumeRatio ?? 0) >= 2.0;
+  const near52wHigh = near52wPct != null && near52wPct >= 90;
 
-  // 1. Fresh Day's High Breakout
-  const hodChecks = [
-    { pass: distFromHighPct <= 0.35 && rangePosition >= 92, label: 'At Day High (HOD)' },
-    { pass: openChangePct != null && openChangePct >= 0.8 && (changePct ?? 0) >= 1.0, label: 'Green open drive' },
-    { pass: vwapSpreadPct != null && vwapSpreadPct >= 0.15 && vwapSpreadPct <= 4.0, label: 'Above VWAP' },
-    { pass: strongLongRvol, label: 'High RVOL pace' },
-    { pass: (relativeChange == null || relativeChange >= 0.5) && (tickMovePct == null || tickMovePct >= 0), label: 'Outperforming Nifty' }
+  const disciplineChecks = [
+    { key: 'news', pass: hasNews, label: 'News catalyst' },
+    { key: 'gapHold', pass: gapAbovePrevHigh, label: 'Gap > prev high' },
+    { key: 'sector', pass: sectorStrong, label: 'Strong sector' },
+    { key: 'volume', pass: heavyEarlyVol, label: 'Heavy volume' },
+    { key: 'high52w', pass: near52wHigh, label: 'Near 52W high' }
   ];
-  const hodScore = hodChecks.filter((c) => c.pass).length;
-  const isHodBreakout = hodScore >= 4 && hodChecks[0].pass && hodChecks[1].pass && hodChecks[2].pass;
+  const score = disciplineChecks.filter((c) => c.pass).length;
 
-  // 2. Sudden Pump
-  const burstDetected = tickMovePct != null && tickMovePct >= 0.7 && (vwapSpreadPct ?? 0) > 0.2 && rangePosition >= 78;
-  const impulseDetected = (volumeRatio ?? 0) >= 2.5 && (openChangePct ?? 0) >= 1.5 && (vwapSpreadPct ?? 0) >= 0.5 && (vwapSpreadPct ?? 0) <= 4.5 && rangePosition >= 80 && tradedValue >= 80_000_000;
-  const pumpChecks = [
-    { pass: burstDetected || impulseDetected, label: burstDetected ? `Burst +${round(tickMovePct, 1)}%` : 'Explosive impulse' },
-    { pass: (openChangePct ?? 0) >= 1.2 && (changePct ?? 0) >= 1.5, label: 'Strong price thrust' },
-    { pass: vwapSpreadPct != null && vwapSpreadPct >= 0.35 && vwapSpreadPct <= 4.5, label: 'Cleanly above VWAP' },
-    { pass: volumeRatio == null ? tradedValue >= 100_000_000 : volumeRatio >= 2.0, label: 'Surge RVOL >= 2x' },
-    { pass: rangePosition >= 80 && (buyRatio == null || buyRatio >= 0.45), label: 'Upper-range hold' }
-  ];
-  const pumpScore = pumpChecks.filter((c) => c.pass).length;
-  const isSuddenPump = (burstDetected || impulseDetected) && pumpScore >= 4;
-
-  // 3. VWAP Pullback
-  const pullbackChecks = [
-    { pass: (changePct ?? 0) >= 1.2 && (openChangePct ?? 0) >= 0.35, label: 'Intraday uptrend' },
-    { pass: vwapSpreadPct != null && vwapSpreadPct >= -0.2 && vwapSpreadPct <= 0.75, label: 'Coiled at VWAP' },
-    { pass: rangePosition >= 55 && ltp >= open, label: 'Holding above open' },
-    { pass: volumeRatio == null ? tradedValue >= 80_000_000 : volumeRatio >= 1.4, label: 'Active RVOL' },
-    { pass: relativeChange == null || relativeChange >= 0.4, label: 'Positive RS' }
-  ];
-  const pullbackScore = pullbackChecks.filter((c) => c.pass).length;
-  const isVwapPullback = pullbackScore === 5 || (pullbackScore >= 4 && pullbackChecks[1].pass && pullbackChecks[0].pass);
-
-  // 4. Fresh Day's Low Breakdown
-  const lodChecks = [
-    { pass: distFromLowPct <= 0.35 && rangePosition <= 8, label: 'At Day Low (LOD)' },
-    { pass: openChangePct != null && openChangePct <= -1.0 && (changePct ?? 0) <= -1.2, label: 'Bearish open breakdown' },
-    { pass: vwapSpreadPct != null && vwapSpreadPct <= -0.25 && vwapSpreadPct >= -4.0, label: 'Rejected below VWAP' },
-    { pass: strongShortRvol, label: 'Heavy sell RVOL' },
-    { pass: relativeChange == null || relativeChange <= -0.5, label: 'Underperforming Nifty' }
-  ];
-  const lodScore = lodChecks.filter((c) => c.pass).length;
-  const isLodBreakdown = lodScore >= 4 && lodChecks[0].pass && lodChecks[1].pass && lodChecks[2].pass;
-
-  let setup = null;
-  if (isSuddenPump && (!isHodBreakout || burstDetected)) {
-    setup = { side: 'LONG', strategyKey: 'SUDDEN_PUMP', signal: 'Sudden Pump', strategy: 'Sudden Pump', score: pumpScore, checks: pumpChecks };
-  } else if (isHodBreakout) {
-    setup = { side: 'LONG', strategyKey: 'HOD_BREAKOUT', signal: 'Fresh HOD Breakout', strategy: 'Fresh HOD Breakout', score: hodScore, checks: hodChecks };
-  } else if (isSuddenPump) {
-    setup = { side: 'LONG', strategyKey: 'SUDDEN_PUMP', signal: 'Sudden Pump', strategy: 'Sudden Pump', score: pumpScore, checks: pumpChecks };
-  } else if (isVwapPullback) {
-    setup = { side: 'LONG', strategyKey: 'VWAP_PULLBACK', signal: 'VWAP Pullback', strategy: 'VWAP Pullback', score: pullbackScore, checks: pullbackChecks };
-  } else if (isLodBreakdown) {
-    setup = { side: 'SHORT', strategyKey: 'LOD_BREAKDOWN', signal: 'Fresh LOD Breakdown', strategy: 'Fresh LOD Breakdown', score: lodScore, checks: lodChecks };
-  }
-
-  const eligible = Boolean(setup && liquid && activeExpansion && notOverextended);
+  const eligible = priceOk && liquidityOk && volatileMoverOk && uptrendOk && gapOk && aboveVwapOk && outperformingNifty;
   if (!eligible) {
     return {
       eligible: false,
       symbol,
       instrumentKey,
       changePct: round(changePct),
-      signal: 'No intraday setup',
-      score: Math.max(hodScore, pumpScore, pullbackScore, lodScore),
+      signal: 'Filtered out',
+      score,
       rankScore: 0
     };
   }
 
-  const rvolScore = Math.min(volumeRatio ?? 1.5, 6) * 5.5;
-  const turnoverCr = tradedValue / 10_000_000;
-  const liquidityScore = Math.min(Math.log10(Math.max(turnoverCr, 1)) * 6, 15);
-  const convictionScore = setup.side === 'LONG' ? rangePosition * 0.2 : (100 - rangePosition) * 0.2;
-  const rsScore = Math.min(Math.abs(relativeChange ?? 0) * 1.4, 8);
-  const burstBonus = burstDetected ? 10 : isHodBreakout ? 5 : 0;
-  const rankScore = round(setup.score * 14 + rvolScore + liquidityScore + convictionScore + rsScore + burstBonus, 2);
+  const turnoverCr = (turnover20 ?? tradedValue) / 10_000_000;
+  const tradedValueCr = tradedValue / 10_000_000;
+  const rankScore = round(
+    score * 16
+    + Math.min((volumeRatio ?? 1.2) * 4.5, 20)
+    + Math.min((relativeChange ?? 0) * 2.5, 12)
+    + Math.min((typicalAdrPct ?? dayRangePct) * 1.5, 9)
+    + (marketAboveVwap ? 4 : 0),
+    2
+  );
 
-  const stopRef = setup.side === 'LONG'
-    ? round(Math.max(effectiveLow, Math.min(vwap ?? ltp, open ?? ltp) * 0.997), 2)
-    : round(Math.min(effectiveHigh, Math.max(vwap ?? ltp, open ?? ltp) * 1.003), 2);
-  const reason = setup.checks.filter((c) => c.pass).map((c) => c.label).join(' · ');
+  const stopRef = round(Math.max(effectiveLow, Math.min(vwap ?? ltp, open)), 2);
+  const riskPct = ltp > 0 && stopRef != null ? round(((ltp - stopRef) / ltp) * 100, 2) : null;
+  const activeTags = disciplineChecks.filter((c) => c.pass).map((c) => c.label);
 
   return {
     eligible: true,
@@ -320,94 +403,121 @@ export function analyzeCashIntradayQuote({
     instrumentKey,
     businessTheme,
     businessSpecialization,
-    side: setup.side,
-    strategyKey: setup.strategyKey,
-    signal: setup.signal,
-    strategy: setup.strategy,
-    confidence: setup.score >= 5 ? 'Higher' : 'Moderate',
-    score: setup.score,
+    side: 'LONG',
+    strategyKey: 'ORB_15M',
+    strategy: '15m ORB Breakout',
+    signal: '15m ORB Breakout',
+    tier: score >= 4 ? 'TRADE_READY' : 'WATCHLIST',
+    confidence: score >= 4 ? 'Higher' : 'Moderate',
+    score,
     rankScore,
-    reason,
+    reason: activeTags.length ? activeTags.join(' · ') : `Gap +${round(gapPct, 1)}% · > VWAP`,
+    newsHeadline: newsInfo?.heading ?? null,
+    disciplineChecks,
     metrics: {
       ltp: round(ltp),
       open: round(open),
       high: round(effectiveHigh),
       low: round(effectiveLow),
       prevClose: round(prevClose),
+      prevHigh: round(prevHigh),
       vwap: round(vwap),
       stopRef,
+      stopSource: 'VWAP/Low',
+      target1: round(ltp * 1.02, 2),
+      target2: round(ltp * 1.035, 2),
+      riskPct,
+      gapPct: round(gapPct),
       changePct: round(changePct),
       openChangePct: round(openChangePct),
       vwapSpreadPct: round(vwapSpreadPct),
-      distFromHighPct: round(distFromHighPct),
       tickMovePct: round(tickMovePct),
       rangePosition: round(rangePosition, 1),
       dayRangePct: round(dayRangePct),
+      adrPct: round(typicalAdrPct),
       volumeRatio: round(volumeRatio),
-      tradedValueCrores: round(turnoverCr),
-      buyRatio: buyRatio == null ? null : round(buyRatio * 100, 1),
-      relativeChange: round(relativeChange)
+      avgTurnoverCrores: round(turnoverCr),
+      tradedValueCrores: round(tradedValueCr),
+      relativeChange: round(relativeChange),
+      high252: round(resolvedHigh252),
+      near52wPct: round(near52wPct, 1),
+      sectorAboveVwapPct: sectorStat?.aboveVwapPct ?? null,
+      sectorStrong,
+      marketAboveVwap,
+      hasNews,
+      gapAbovePrevHigh,
+      orbBreakoutTriggered: false
     }
   };
 }
 
 /**
- * Enriches an eligible intraday candidate with live 5-minute candle confirmations (ORB, EMA9/20, RSI, VolSpike, 15m thrust, R:R targets).
+ * Stage 2: Validates 5-minute 15m ORB breakout rules (09:30–10:45 window, >=2x 5m volume, >VWAP, SL <= 1.5%),
+ * updates the 5-pt discipline score, and calculates exact piece-wise profit targets & trailing 5m low.
  */
 export function enrichCandidateWithFiveMinute(candidate, candles5m = []) {
   if (!candidate?.eligible) return candidate;
   const f = analyzeFiveMinuteCandles(candles5m, {
     ltp: candidate.metrics?.ltp,
-    vwap: candidate.metrics?.vwap,
-    side: candidate.side
+    vwap: candidate.metrics?.vwap
   });
   if (!f.available) return candidate;
 
-  let bonus = 0;
-  const extras = [];
-  if (candidate.side === 'LONG') {
-    if (f.orbState === 'ABOVE_ORB') { bonus += 4; extras.push(f.freshOrbBreakUp ? 'Fresh 15m ORB' : 'Above 15m ORB'); }
-    else if (f.orbState === 'BELOW_ORB') bonus -= 6;
-    if (f.trend5m === 'UPTREND') { bonus += 4; extras.push('5m EMA9>20'); }
-    else if (f.trend5m === 'DOWNTREND') bonus -= 6;
-    if ((f.volSpike5m ?? 0) >= 2.0) { bonus += 4; extras.push(`5m Vol ${f.volSpike5m}×`); }
-    if ((f.ret15m ?? 0) >= 0.8 && (f.volSpike5m ?? 0) >= 1.8) bonus += 4;
-    if ((f.rsi5m ?? 50) > 84) bonus -= 4;
-  } else {
-    if (f.orbState === 'BELOW_ORB') { bonus += 4; extras.push(f.freshOrbBreakDown ? 'Fresh ORB break' : 'Below 15m ORB'); }
-    else if (f.orbState === 'ABOVE_ORB') bonus -= 6;
-    if (f.trend5m === 'DOWNTREND') { bonus += 4; extras.push('5m EMA9<20'); }
-    if ((f.volSpike5m ?? 0) >= 2.0) { bonus += 4; extras.push(`5m Vol ${f.volSpike5m}×`); }
+  // Reject late breakouts that only triggered after 10:45 IST, or stops exceeding 1.5%
+  if (f.lateBreakoutOnly) {
+    return { ...candidate, eligible: false, signal: 'Late breakout (>10:45 IST)', rankScore: 0 };
+  }
+  if (f.orbBreakoutTriggered && f.riskValid === false) {
+    return { ...candidate, eligible: false, signal: 'Stop distance > 1.5%', rankScore: 0 };
   }
 
-  // Upgrade to Sudden Pump dynamically if the 5-min tape itself shows an active 15m thrust + 5m volume spike.
-  let strategyKey = candidate.strategyKey;
-  let strategy = candidate.strategy;
-  let signal = candidate.signal;
-  if (candidate.side === 'LONG' && (f.ret15m ?? 0) >= 1.1 && (f.volSpike5m ?? 0) >= 2.0 && strategyKey !== 'SUDDEN_PUMP') {
-    strategyKey = 'SUDDEN_PUMP';
-    strategy = 'Sudden Pump';
-    signal = 'Sudden Pump';
-    extras.unshift(`5m Pump +${f.ret15m}%`);
-    bonus += 5;
-  }
+  const m = candidate.metrics ?? {};
+  const heavyEarlyVol = (f.orbBreakoutVolSpike ?? f.volSpike5m ?? 0) >= 2.5 || (m.volumeRatio ?? 0) >= 2.5;
+  const updatedChecks = (candidate.disciplineChecks ?? []).map((c) => (
+    c.key === 'volume' ? { ...c, pass: c.pass || heavyEarlyVol } : c
+  ));
+  const score = updatedChecks.length ? updatedChecks.filter((c) => c.pass).length : (candidate.score ?? 0);
+  const tradeReady = score >= 4 && f.orbBreakoutTriggered && f.riskValid && (m.vwapSpreadPct ?? 0) > 0;
+
+  let bonus = 0;
+  if (f.orbBreakoutTriggered) bonus += 18;
+  if (f.orbState === 'ABOVE_ORB') bonus += 6;
+  if (f.trend5m === 'UPTREND') bonus += 4;
+  if (f.timeStopStalled) bonus -= 8;
+  if (tradeReady) bonus += 15;
+
+  const activeTags = updatedChecks.filter((c) => c.pass).map((c) => c.label);
 
   return {
     ...candidate,
-    strategyKey,
-    strategy,
-    signal,
-    rankScore: round((candidate.rankScore ?? 0) + bonus, 2),
-    reason: extras.length ? `${extras.join(' · ')} · ${candidate.reason}` : candidate.reason,
+    strategyKey: 'ORB_15M',
+    strategy: '15m ORB Breakout',
+    signal: f.orbBreakoutTriggered ? '15m ORB Breakout' : 'ORB Forming',
+    tier: tradeReady ? 'TRADE_READY' : 'WATCHLIST',
+    confidence: tradeReady ? 'Higher' : 'Moderate',
+    score,
+    disciplineChecks: updatedChecks,
+    rankScore: round((candidate.rankScore ?? 0) + bonus + (score - (candidate.score ?? 0)) * 16, 2),
+    reason: activeTags.length ? activeTags.join(' · ') : candidate.reason,
     metrics: {
-      ...candidate.metrics,
-      stopRef: f.stop5m ?? candidate.metrics.stopRef,
-      target1: f.target1,
-      target2: f.target2,
-      riskPct: f.riskPct,
+      ...m,
+      heavyEarlyVol,
+      stopRef: f.stop5m ?? m.stopRef,
+      stopSource: f.stopSource ?? m.stopSource,
+      trailStop5m: f.trailStop5m,
+      target1: f.target1 ?? m.target1,
+      target2: f.target2 ?? m.target2,
+      timeStopTarget: f.timeStopTarget,
+      timeStopStalled: f.timeStopStalled,
+      riskPct: f.riskPct ?? m.riskPct,
+      riskValid: f.riskValid,
       orbHigh: f.orbHigh,
       orbLow: f.orbLow,
       orbState: f.orbState,
+      orbBreakoutTriggered: f.orbBreakoutTriggered,
+      orbBreakoutTime: f.orbBreakoutTime,
+      orbBreakoutPrice: f.orbBreakoutPrice,
+      orbBreakoutVolSpike: f.orbBreakoutVolSpike,
       ema9_5m: f.ema9,
       ema20_5m: f.ema20,
       rsi5m: f.rsi5m,
@@ -415,7 +525,6 @@ export function enrichCandidateWithFiveMinute(candidate, candles5m = []) {
       volSpike5m: f.volSpike5m,
       ret5m: f.ret5m,
       ret15m: f.ret15m,
-      flagRangePct: f.flagRangePct,
       barCount5m: f.barCount,
       bars5m: f.bars5m
     }
@@ -423,24 +532,26 @@ export function enrichCandidateWithFiveMinute(candidate, candles5m = []) {
 }
 
 /**
- * Ranks and selects the top candidate shortlist (`limit` max) ready for 5-min candle enrichment.
+ * Ranks and selects the top Stage-1 15m ORB candidates (`limit` max) ready for 5-min candle verification.
  */
 export function scanCashIntradayUniverse({
   universe = [],
   quotesByKey = new Map(),
   prevQuotesByKey = new Map(),
   levelsByKey = new Map(),
+  newsByKey = new Map(),
+  high252ByKey = new Map(),
   benchmarkChange = null,
+  marketAboveVwap = true,
   sessionFraction = 1,
-  limit = 25,
-  maxShorts = 7,
+  limit = 35,
   scannedAt = Date.now()
 }) {
+  const sectorStats = computeSectorIntradayStrength(universe, quotesByKey);
   let evaluated = 0;
   let advancing = 0;
   let declining = 0;
   const longs = [];
-  const shorts = [];
 
   for (const stock of universe) {
     const key = stock.instrument_key ?? stock.instrumentKey;
@@ -448,43 +559,37 @@ export function scanCashIntradayUniverse({
     const quote = quotesByKey.get(key);
     if (!quote) continue;
     evaluated += 1;
+    const theme = String(stock.business_theme ?? stock.businessTheme ?? stock.sector ?? '').trim();
     const analysis = analyzeCashIntradayQuote({
       symbol: stock.symbol,
       displayName: stock.display_name ?? stock.displayName ?? stock.symbol,
       instrumentKey: key,
-      businessTheme: stock.business_theme ?? stock.businessTheme ?? '',
+      businessTheme: theme,
       businessSpecialization: stock.business_specialization ?? stock.businessSpecialization ?? '',
       quote,
       prevQuote: prevQuotesByKey.get(key) ?? null,
       level: levelsByKey.get(key) ?? null,
       benchmarkChange,
+      marketAboveVwap,
+      sectorStat: theme ? (sectorStats.get(theme) ?? null) : null,
+      newsInfo: newsByKey.get(key) ?? null,
+      high252: high252ByKey.get(key) ?? null,
       sessionFraction,
       nowMs: scannedAt
     });
     if ((analysis.changePct ?? analysis.metrics?.changePct ?? 0) > 0) advancing += 1;
     else if ((analysis.changePct ?? analysis.metrics?.changePct ?? 0) < 0) declining += 1;
     if (!analysis.eligible) continue;
-    const row = { ...analysis, scannedAt };
-    if (row.side === 'LONG') longs.push(row);
-    else shorts.push(row);
+    longs.push({ ...analysis, scannedAt });
   }
 
-  const byRank = (left, right) => (right.rankScore ?? 0) - (left.rankScore ?? 0) || (right.metrics?.tradedValueCrores ?? 0) - (left.metrics?.tradedValueCrores ?? 0);
+  const byRank = (left, right) => (right.score ?? 0) - (left.score ?? 0)
+    || (right.rankScore ?? 0) - (left.rankScore ?? 0)
+    || (right.metrics?.tradedValueCrores ?? 0) - (left.metrics?.tradedValueCrores ?? 0);
   longs.sort(byRank);
-  shorts.sort(byRank);
 
-  const cappedShorts = shorts.slice(0, Math.min(maxShorts, limit));
-  const remainingLongSlots = Math.max(limit - Math.min(cappedShorts.length, 6), 15);
-  const combined = [...longs.slice(0, remainingLongSlots), ...cappedShorts]
-    .sort(byRank)
-    .slice(0, limit);
-
-  const strategyCounts = {
-    HOD_BREAKOUT: combined.filter((r) => r.strategyKey === 'HOD_BREAKOUT').length,
-    SUDDEN_PUMP: combined.filter((r) => r.strategyKey === 'SUDDEN_PUMP').length,
-    VWAP_PULLBACK: combined.filter((r) => r.strategyKey === 'VWAP_PULLBACK').length,
-    LOD_BREAKDOWN: combined.filter((r) => r.strategyKey === 'LOD_BREAKDOWN').length
-  };
+  const combined = longs.slice(0, limit);
+  const strongSectors = [...sectorStats.values()].filter((s) => s.strong).length;
 
   return {
     scannedAt,
@@ -492,12 +597,17 @@ export function scanCashIntradayUniverse({
     advancing,
     declining,
     benchmarkChange: round(benchmarkChange),
+    marketAboveVwap,
+    strongSectors,
     sessionFraction: round(sessionFraction, 3),
     totalEligibleLongs: longs.length,
-    totalEligibleShorts: shorts.length,
-    longCount: combined.filter((r) => r.side === 'LONG').length,
-    shortCount: combined.filter((r) => r.side === 'SHORT').length,
-    strategyCounts,
+    totalEligibleShorts: 0,
+    longCount: combined.length,
+    shortCount: 0,
+    tradeReadyCount: combined.filter((r) => r.tier === 'TRADE_READY').length,
+    strategyCounts: {
+      ORB_15M: combined.length
+    },
     rows: combined
   };
 }

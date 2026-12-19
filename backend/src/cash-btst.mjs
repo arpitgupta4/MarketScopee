@@ -111,6 +111,8 @@ export function buildCashMomentumLevels(candles, minimumCandles = 60) {
   const priorFifteenLow = Math.min(...priorFifteen.map((c) => c.low));
   const baseRange15Pct = priorFifteenLow > 0 ? round(((priorFifteenHigh - priorFifteenLow) / priorFifteenLow) * 100, 2) : null;
   const avgTurnover20 = mean(priorTwenty.map((c) => c.close * c.volume));
+  const high252 = round(Math.max(...clean.map((c) => c.high)));
+  const avgDailyRangePct = round(mean(priorTwenty.map((c) => (c.low > 0 ? ((c.high - c.low) / c.low) * 100 : 0))), 2);
 
   // Store last 42 sessions so 40D Cleanliness + 10D Retest + EMA pullback operate cleanly.
   const recentBars = clean.slice(-42).map((c) => ({
@@ -153,6 +155,8 @@ export function buildCashMomentumLevels(candles, minimumCandles = 60) {
     priorFifteenLow,
     baseRange15Pct,
     priorTwentyHigh: Math.max(...priorTwenty.map((c) => c.high)),
+    high252,
+    avgDailyRangePct,
     prevFourLow: Math.min(...priorFour.map((c) => c.low)),
     prevFourVolSum: priorFour.reduce((acc, c) => acc + c.volume, 0),
     prevFiveHigh,

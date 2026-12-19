@@ -36,7 +36,7 @@
           <a class="rail-link" href="#signals" data-view="signals"><span aria-hidden="true">✦</span> FnO Signals <b id="rail-signal-count">—</b></a>
           <a class="rail-link" href="#options" data-view="options"><span aria-hidden="true">⌘</span> Option intelligence</a>
           <a class="rail-link" href="#cash-signals" data-view="cash-signals"><span aria-hidden="true">◈</span> Cash signals <b id="rail-cash-signal-count">—</b></a>
-          <a class="rail-link" href="#intraday" data-view="intraday"><span aria-hidden="true">⚡</span> Intraday Cash <b id="rail-intraday-count">—</b></a>
+          <a class="rail-link" href="#intraday" data-view="intraday"><span aria-hidden="true">◔</span> Intraday Cash <b id="rail-intraday-count">—</b></a>
           <a class="rail-link" href="#strategies" data-view="strategies"><span aria-hidden="true">❖</span> Strategies <b id="rail-strategies-count">—</b></a>
           <a class="rail-link" href="#backtest" data-view="backtest"><span aria-hidden="true">◉</span> Hit-Rate &amp; Log</a>
           <a class="rail-link" href="#cash" data-view="cash"><span aria-hidden="true">◇</span> Cash research</a>
@@ -146,38 +146,37 @@
 
         <section id="intraday" class="page-view" data-view-page="intraday" hidden>
           <div class="page-heading intraday-heading">
-            <div><p class="kicker">CASH / 5-MIN FRAME · TOP 25 MAX</p><h1>Intraday scanner.</h1><p>Two-stage 5-minute analysis across 1,468+ Cash equities: live ORB, EMA9/20, 5m volume spikes, Sudden Pumps, and Fresh HOD Breakouts.</p></div>
+            <div><p class="kicker">CASH · 15M ORB BREAKOUT (09:30–10:45 IST)</p><h1>Intraday scanner.</h1></div>
             <div class="intraday-actions">
-              <label class="intraday-auto-toggle" title="Play a chime when a new Sudden Pump or Fresh HOD appears"><input id="intraday-sound-toggle" type="checkbox" /> Sound alert</label>
-              <label class="intraday-auto-toggle"><input id="intraday-auto-refresh" type="checkbox" checked /> Auto 15s</label>
+              <label class="intraday-auto-toggle" title="Play a chime when a new 4–5/5 15m ORB Trade Ready setup appears"><input id="intraday-sound-toggle" type="checkbox" /> Sound alert</label>
+              <label class="intraday-auto-toggle"><input id="intraday-auto-refresh" type="checkbox" checked /> Auto 5m</label>
               <button id="export-intraday-csv" class="outline-button" type="button">Export CSV</button>
               <button id="scan-intraday" class="primary-button" type="button">Scan Intraday Now</button>
             </div>
           </div>
           <div id="intraday-summary" class="intraday-summary">
-            <article><span>NIFTY 50</span><strong>—</strong><small>Benchmark baseline</small></article>
-            <article><span>TOP PICKED (MAX 25)</span><strong>—</strong><small>5m analyzed setups</small></article>
-            <article><span>CASH BREADTH</span><strong>—</strong><small>Advancing vs declining</small></article>
-            <article><span>LAST SCAN</span><strong>—</strong><small>Full quotes + 5m candles</small></article>
+            <article><span>NIFTY 50 &amp; VWAP</span><strong>—</strong><small>Market regime check</small></article>
+            <article><span>TRADE READY (4–5/5)</span><strong>—</strong><small>Top 2–3 daily setups</small></article>
+            <article><span>SECTOR &amp; BREADTH</span><strong>—</strong><small>Sectors &gt; VWAP</small></article>
+            <article><span>LAST SCAN (15M ORB)</span><strong>—</strong><small>09:30–10:45 IST window</small></article>
           </div>
           <div class="panel intraday-toolbar">
             <div class="intraday-filters">
-              <div class="breadth-mode" role="group" aria-label="Intraday strategy filter">
-                <button type="button" class="active" data-intraday-filter="ALL">All Top</button>
-                <button type="button" data-intraday-filter="Fresh HOD Breakout">Fresh HOD</button>
-                <button type="button" data-intraday-filter="Sudden Pump">Sudden Pump</button>
-                <button type="button" data-intraday-filter="VWAP Pullback">VWAP Pullback</button>
-                <button type="button" data-intraday-filter="Fresh LOD Breakdown">LOD Breakdown</button>
+              <div class="breadth-mode" role="group" aria-label="Intraday setup filter">
+                <button type="button" class="active" data-intraday-filter="ALL">All Setups</button>
+                <button type="button" data-intraday-filter="TRADE_READY">Top Picks (4–5/5)</button>
+                <button type="button" data-intraday-filter="ORB_TRIGGERED">15m ORB Confirmed</button>
+                <button type="button" data-intraday-filter="NEWS">News Catalyst</button>
               </div>
-              <label class="intraday-rvol-label">MIN RVOL<select id="intraday-min-rvol"><option value="0" selected>All RVOL</option><option value="1.5">1.5×+</option><option value="2">2.0×+</option><option value="3">3.0×+</option></select></label>
+              <label class="intraday-rvol-label">MIN RVOL<select id="intraday-min-rvol"><option value="0" selected>All RVOL</option><option value="1.5">1.5×+</option><option value="2">2.0×+</option><option value="2.5">2.5×+</option></select></label>
               <div class="watch-switch" role="group" aria-label="Intraday layout">
                 <button type="button" class="active" data-intraday-view="cards" aria-pressed="true">Cards</button>
                 <button type="button" data-intraday-view="table" aria-pressed="false">Table</button>
               </div>
             </div>
-            <label class="search-box"><span aria-hidden="true">⌕</span><input id="intraday-search" autocomplete="off" placeholder="Filter symbol, theme, or strategy…" /></label>
+            <label class="search-box"><span aria-hidden="true">⌕</span><input id="intraday-search" autocomplete="off" placeholder="Filter symbol, sector, or news…" /></label>
           </div>
-          <div id="intraday-board" class="intraday-board"><p class="signals-empty">Click Scan Intraday Now to screen top Cash intraday setups in 5m frame.</p></div>
+          <div id="intraday-board" class="intraday-board"><p class="signals-empty">Click Scan Intraday Now to screen 15m ORB setups in 5m frame.</p></div>
         </section>
 
         <section id="strategies" class="page-view" data-view-page="strategies" hidden>
