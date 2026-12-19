@@ -279,24 +279,52 @@
         </section>
 
         <section id="data" class="page-view" data-view-page="data" hidden>
-          <div class="page-heading data-heading"><div><p class="kicker">MARKET / BREADTH &amp; INSTITUTIONAL FLOWS</p><h1>Theme Breadth &amp; FII / DII.</h1><p>Universe advancing/declining breadth across business themes and sectors paired with daily NSE cash-market FII &amp; DII flows.</p></div><button id="sync-fii-dii" class="primary-button" type="button">Sync data</button></div>
+          <div class="page-heading data-heading"><div><p class="kicker">MARKET / BREADTH &amp; INSTITUTIONAL FLOWS</p><h1>Industry Breadth &amp; FII / DII.</h1><p>Click any industry, business theme, or sector tile to open its stock cards.</p></div><button id="sync-fii-dii" class="primary-button" type="button">Sync data</button></div>
           <section class="panel breadth-panel" aria-labelledby="breadth-title">
             <div class="breadth-top">
-              <div><p class="kicker">BREADTH HEATMAP &amp; INSTITUTIONAL CONTEXT</p><h2 id="breadth-title">Theme &amp; sector rotation</h2></div>
+              <div><p class="kicker">BREADTH HEATMAP &amp; INSTITUTIONAL CONTEXT</p><h2 id="breadth-title">Industry, theme &amp; sector rotation</h2></div>
               <div class="breadth-controls">
                 <span id="breadth-regime" class="regime-pill">Loading institutional context…</span>
                 <div class="breadth-mode" role="group" aria-label="Breadth grouping">
-                  <button type="button" class="active" data-breadth-mode="themes">Business themes</button>
+                  <button type="button" class="active" data-breadth-mode="industries">Industries</button>
+                  <button type="button" data-breadth-mode="themes">Business themes</button>
                   <button type="button" data-breadth-mode="sectors">Sectors</button>
                 </div>
               </div>
             </div>
             <div id="breadth-kpis" class="breadth-kpis"></div>
-            <div id="breadth-heatmap" class="breadth-heatmap"><p class="signals-empty">Loading theme and sector breadth…</p></div>
+            <div id="breadth-heatmap" class="cash-signal-grid"><p class="signals-empty">Loading industry, theme, and sector breadth…</p></div>
           </section>
           <section class="fii-dii-summary" aria-label="Latest institutional activity"><article><span>LATEST FII NET</span><strong id="fii-latest-net">—</strong><small id="fii-latest-date">NSE cash market</small></article><article><span>LATEST DII NET</span><strong id="dii-latest-net">—</strong><small id="dii-latest-date">NSE cash market</small></article><article><span>FII CUMULATIVE</span><strong id="fii-cumulative-net">—</strong><small>Since 1 Apr 2026</small></article><article><span>DII CUMULATIVE</span><strong id="dii-cumulative-net">—</strong><small>Since 1 Apr 2026</small></article></section>
           <section class="fii-dii-chart-card panel"><div class="fii-dii-chart-heading"><div><p class="kicker">DAILY NET FLOWS</p><h2>Cash market participation</h2></div><div class="fii-dii-legend"><span><i class="fii-key"></i>FII</span><span><i class="dii-key"></i>DII</span><span><i class="negative-key"></i>Net sell</span></div></div><div id="fii-dii-chart" class="fii-dii-chart" aria-live="polite"></div></section>
           <section class="fii-dii-latest panel"><div><p class="kicker">RECENT SESSIONS</p><h2>Daily cash-market flow</h2></div><div id="fii-dii-table" class="fii-dii-table"><p class="signals-empty">The initial history will appear here after syncing.</p></div></section>
+        </section>
+
+        <section id="industry" class="page-view" data-view-page="industry" hidden>
+          <div class="page-heading industry-page-heading">
+            <div class="industry-page-title-row">
+              <button id="industry-back-btn" class="breadth-nav-btn" type="button" title="Back to Data heatmap (Esc)">← Back to Data</button>
+              <div>
+                <p id="industry-page-kicker" class="kicker">INDUSTRY STOCKS</p>
+                <h1 id="industry-page-title">Industry</h1>
+              </div>
+            </div>
+            <div class="industry-swipe-controls">
+              <button id="industry-prev-btn" class="breadth-nav-btn" type="button" title="Previous industry (Swipe right / Left arrow)">‹ Prev</button>
+              <span id="industry-pos-pill" class="count-pill">—</span>
+              <button id="industry-next-btn" class="breadth-nav-btn" type="button" title="Next industry (Swipe left / Right arrow)">Next ›</button>
+            </div>
+          </div>
+          <section class="cash-signal-board">
+            <div class="cash-signal-board-heading">
+              <div>
+                <h2 id="industry-board-title">Industry Stocks</h2>
+                <p id="industry-page-meta">Swipe left or right to switch industries · Click card to copy symbol</p>
+              </div>
+              <span id="industry-stock-count" class="count-pill">—</span>
+            </div>
+            <div id="industry-stock-grid" class="cash-signal-grid"><p class="signals-empty">Loading industry stock cards…</p></div>
+          </section>
         </section>
 
         <section id="settings" class="page-view" data-view-page="settings" hidden>

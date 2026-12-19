@@ -83,12 +83,35 @@ function summarizeGroup(name, members, totalMembers) {
   const momentumNowCount = members.filter((member) => ['Momentum now', 'BTST — Momentum Breakout', 'BTST — Strong Close', 'Swing — Base Breakout'].includes(member.signal)).length;
   const momentumBuildingCount = members.filter((member) => ['Momentum building', 'Swing — Consolidation Breakout', 'Ride the Trend — EMA Pullback', 'Pullback Buy — EMA Dip & Retest', 'Breakout Retest'].includes(member.signal)).length;
 
-  const sortedByMove = withChange.slice().sort((left, right) => right.dayPct - left.dayPct);
-  const leaders = sortedByMove.slice(0, 3).map((item) => ({
+  const sortedByMove = members.slice().sort((left, right) => {
+    const lPct = left.dayPct ?? -9999;
+    const rPct = right.dayPct ?? -9999;
+    return rPct - lPct || left.symbol.localeCompare(right.symbol);
+  });
+  const leaders = withChange
+    .slice()
+    .sort((left, right) => right.dayPct - left.dayPct)
+    .slice(0, 3)
+    .map((item) => ({
+      symbol: item.symbol,
+      displayName: item.displayName,
+      dayPct: round(item.dayPct, 2),
+      signal: item.signal ?? null
+    }));
+  const stocks = sortedByMove.slice(0, 120).map((item) => ({
     symbol: item.symbol,
     displayName: item.displayName,
+    sector: item.sector,
+    industry: item.industry,
+    businessTheme: item.businessTheme,
+    businessSpecialization: item.businessSpecialization,
+    segment: item.segment,
+    ...(item.exchangeToken ? { exchangeToken: item.exchangeToken } : {}),
+    lastPrice: item.lastPrice,
     dayPct: round(item.dayPct, 2),
-    signal: item.signal ?? null
+    fiveDayPct: round(item.fiveDayPct, 2),
+    signal: item.signal ?? null,
+    rankScore: item.rankScore ?? null
   }));
   const heatScore = round(
     ((breadthPct ?? 50) - 50) * 0.8
@@ -112,7 +135,8 @@ function summarizeGroup(name, members, totalMembers) {
     momentumBuildingCount,
     signalCount: momentumNowCount + momentumBuildingCount,
     heatScore,
-    leaders
+    leaders,
+    stocks
   };
 }
 
@@ -157,8 +181,14 @@ export function computeMarketBreadth({ stocks = [], fiiDii = [] }) {
       symbol: row.symbol,
       displayName: row.displayName,
       sector: String(row.sector ?? '').trim() || 'Unclassified',
+      industry: String(row.industry ?? '').trim() || 'Unclassified',
       businessTheme: String(row.businessTheme ?? '').trim(),
+      businessSpecialization: String(row.businessSpecialization ?? '').trim(),
+      segment: row.segment ?? 'CASH',
+      ...(row.exchangeToken ? { exchangeToken: row.exchangeToken } : {}),
+      lastPrice: round(lastPrice, 2),
       signal: row.signal ?? null,
+      rankScore: row.rankScore ?? null,
       dayPct,
       fiveDayPct
     };
@@ -186,6 +216,7 @@ export function computeMarketBreadth({ stocks = [], fiiDii = [] }) {
     },
     institutionalContext: institutionalRegime(fiiDii),
     themes: aggregateByKey(enriched, (row) => splitThemes(row.businessTheme), 2, 36),
+    industries: aggregateByKey(enriched, (row) => [row.industry], 1, 80),
     sectors: aggregateByKey(enriched, (row) => [row.sector], 2, 30)
   };
 }

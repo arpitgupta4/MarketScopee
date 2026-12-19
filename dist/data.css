@@ -14,21 +14,24 @@
 .breadth-kpis span{display:block;color:var(--subtle);font:.64rem "IBM Plex Mono",monospace;letter-spacing:.06em}
 .breadth-kpis strong{display:block;margin:.28rem 0 .12rem;font:600 1.05rem "IBM Plex Mono",monospace}
 .breadth-kpis small{color:var(--muted);font-size:.73rem}
-.breadth-heatmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
-.heat-tile{display:grid;gap:.45rem;padding:.78rem;border:1px solid #27374e;border-radius:8px;background:#101824;cursor:pointer;content-visibility:auto;contain-intrinsic-size:1px 110px;transition:border-color .14s ease,background .14s ease}
-.heat-tile:hover{border-color:#5a70a6;background:#152030}
-.heat-tile.strong-up{border-color:rgba(98,217,172,.5);background:linear-gradient(155deg,rgba(24,58,52,.78),rgba(13,22,32,.95))}
-.heat-tile.mild-up{border-color:rgba(98,217,172,.28);background:linear-gradient(155deg,rgba(20,42,42,.65),rgba(13,20,30,.95))}
-.heat-tile.mild-down{border-color:rgba(255,143,165,.28);background:linear-gradient(155deg,rgba(56,24,35,.6),rgba(14,19,29,.95))}
-.heat-tile.strong-down{border-color:rgba(255,143,165,.5);background:linear-gradient(155deg,rgba(78,25,38,.78),rgba(15,19,28,.96))}
-.heat-tile-head{display:flex;align-items:baseline;justify-content:space-between;gap:.5rem}
-.heat-tile-head strong{font-size:.84rem;line-height:1.25;color:var(--text)}
-.heat-tile-head span{font:600 .78rem "IBM Plex Mono",monospace;white-space:nowrap}
-.heat-bar{height:4px;border-radius:99px;background:#263245;overflow:hidden}
-.heat-bar i{display:block;height:100%;background:var(--mint);border-radius:99px}
-.heat-tile.mild-down .heat-bar i,.heat-tile.strong-down .heat-bar i{background:var(--rose)}
-.heat-tile-meta{display:flex;justify-content:space-between;gap:.5rem;color:var(--muted);font:.69rem "IBM Plex Mono",monospace}
-.heat-leaders{display:flex;flex-wrap:wrap;gap:4px}
-.heat-leader{border:1px solid #31425b;border-radius:4px;padding:.15rem .36rem;background:rgba(10,16,25,.68);color:#c5d1e5;font:.66rem "IBM Plex Mono",monospace;cursor:pointer}
+.heat-leaders{display:flex;flex-wrap:wrap;gap:5px;margin-top:.12rem}
+.heat-leader{border:1px solid #31425b;border-radius:4px;padding:.18rem .42rem;background:rgba(10,16,25,.68);color:#c5d1e5;font:.66rem "IBM Plex Mono",monospace;cursor:pointer;transition:border-color .12s ease,color .12s ease}
 .heat-leader:hover{border-color:var(--accent);color:var(--text)}
-@media(max-width:880px){.fii-dii-summary,.breadth-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.data-status,.fii-dii-chart-heading{align-items:flex-start;flex-direction:column}.fii-dii-legend{justify-content:flex-start}}@media(max-width:520px){.fii-dii-summary,.breadth-kpis{grid-template-columns:1fr}.fii-dii-chart-card,.fii-dii-latest,.breadth-panel{padding:.9rem}}
+.heat-leader.up{color:var(--mint)}
+.heat-leader.down{color:var(--rose)}
+.industry-page-heading{align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.industry-page-title-row{display:flex;align-items:center;gap:.9rem;flex-wrap:wrap}
+.industry-swipe-controls{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.breadth-nav-btn{min-height:34px;padding:.35rem .75rem;border:1px solid #34445d;border-radius:7px;background:#152030;color:var(--text);font:600 .74rem "IBM Plex Mono",monospace;cursor:pointer;transition:border-color .12s ease,background .12s ease}
+.breadth-nav-btn:hover:not(:disabled){border-color:var(--accent);background:#1b293d}
+.breadth-nav-btn:disabled{opacity:.42;cursor:not-allowed}
+#industry{touch-action:pan-y}
+.cash-signal-card.declining{border-color:rgba(255,143,165,.42)}
+.cash-signal-card.declining::before{background:var(--rose)}
+.cash-signal-card.declining .cash-signal-stage{color:#ff9fb3}
+@keyframes industrySlideNext{from{opacity:.45;transform:translateX(26px)}to{opacity:1;transform:none}}
+@keyframes industrySlidePrev{from{opacity:.45;transform:translateX(-26px)}to{opacity:1;transform:none}}
+#industry-stock-grid.slide-next{animation:industrySlideNext .18s ease-out}
+#industry-stock-grid.slide-prev{animation:industrySlidePrev .18s ease-out}
+@media(max-width:880px){.fii-dii-summary,.breadth-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.data-status,.fii-dii-chart-heading{align-items:flex-start;flex-direction:column}.fii-dii-legend{justify-content:flex-start}}
+@media(max-width:520px){.fii-dii-summary,.breadth-kpis{grid-template-columns:1fr}.fii-dii-chart-card,.fii-dii-latest,.breadth-panel{padding:.9rem}}

@@ -19,6 +19,7 @@ Use the hash in the first column to find `data-view` and `data-view-page` in [in
 | [#fundamentals](#fundamentals) | `loadFundamentals` | `fundamentalsSnapshot` | fundamentals |
 | [#news](#news) | `loadNews` | `createNewsScanner` | news |
 | [#data](#data) | `loadFiiDii`, `loadBreadthHeatmap` | `createFiiDiiScanner`, `computeMarketBreadth` | data |
+| [#industry](#data) | `openIndustryView`, `loadIndustryView` | `computeMarketBreadth`, `searchCash` | data |
 | [#settings](#settings) | `loadCashHistorySettings`, `loadAutoScanSettings`, `loadStockFields` | `cashHistorySettings`, `autoScheduler`, `addStock`, `deleteStock` | settings |
 
 ## Shared browser behavior
@@ -135,7 +136,7 @@ Cash research starts with `GET /api/cash/summary` for counts and up to 12 theme 
 
 [fii-dii-scanner.mjs](../backend/src/fii-dii-scanner.mjs) requests FII and DII in parallel, starts from tomorrow, merges by IST date and walks backward toward **2026-04-01**. After the completion flag is set, it takes one rolling window and keeps newer dates. It treats absolute amounts below one million as crore and otherwise divides by ten million. The store calculates net flows on read. Check this unit heuristic if the feed changes.
 
-`GET /api/data/breadth` joins classifications, quotes, level bases and current Cash signals. [market-breadth.mjs](../backend/src/market-breadth.mjs) treats moves within ±0.05% as unchanged. It splits themes on semicolons or vertical bars and returns up to 36 themes and 30 sectors, with leaders and latest/five-session institutional context. Heat uses breadth, average daily move and signal counts. Tile clicks open Cash research and leader clicks open Analysis.
+`GET /api/data/breadth` joins classifications, quotes, level bases and current Cash signals. [market-breadth.mjs](../backend/src/market-breadth.mjs) treats moves within ±0.05% as unchanged. It splits themes on semicolons or vertical bars and returns up to 80 industries, 36 themes and 30 sectors, with sorted stock lists, leaders and latest/five-session institutional context. Heat uses breadth, average daily move and signal counts. Tile clicks open the standalone `#industry/<Name>` page (`openIndustryView` / `loadIndustryView`, with `/api/cash/search` fallback if `stocks` is absent) rendering Cash-Signal-styled cards with left/right swipe (`touchstart`/`touchend`, `pointerdown`/`pointerup`, horizontal `wheel`), `‹ Prev`/`Next ›` buttons and arrow keys; leader clicks open Analysis.
 
 **Change checks** — fii-dii-scanner, market-breadth, storage and upstox. Check missing sides, rolling windows, fiscal boundaries, multi-theme stocks and partially priced groups.
 

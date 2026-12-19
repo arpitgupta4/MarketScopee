@@ -1,4 +1,4 @@
-const state = { stockQuotes: [], indexQuotes: [], quotes: [], selected: null, timer: null, signals: [], btst: [], signalStatus: null, signalLimit: 10, activeView: 'overview', overviewIndexes: null, exportStatus: null, watchlist: [], watchlistLoaded: false, watchChangeSort: null, watchSearchTimer: null, cashSummary: null, cashResults: [], cashQuery: '', cashSearchTimer: null, cashLoaded: false, cashTreeOpen: new Map(), cashSignals: [], cashSignalStatus: null, cashIntraday: { rows: [], meta: null, scanning: false }, intradayFilter: 'ALL', intradayMinRvol: 0, intradaySearch: '', intradayAutoRefresh: true, intradaySound: false, intradayView: 'cards', intradaySort: { col: 'rankScore', dir: 'desc' }, intradaySeenTop: new Set(), cashStrategies: null, strategyCategory: 'ALL', activeStrategyKey: 'ALL', strategiesMinTurnover: 10, strategiesMinClean: 'auto', strategiesMinScore: 65, strategiesStrict: 0, strategiesSearch: '', cashHistorySettings: null, cashHistoryStatus: null, cashHistoryBackfillRequested: false, cashChart: null, cashChartRequest: 0, analysis: null, analysisSuggestions: [], analysisSearchTimer: null, stockFields: null, deleteSuggestions: [], deleteSearchTimer: null, fundamentals: null, fundamentalSuggestions: [], fundamentalSearchTimer: null, news: [], newsStatus: null, newsSearchTimer: null, fiiDii: [], fiiDiiStatus: null, fiiDiiStarted: false, breadth: null, breadthMode: 'themes', backtest: null, backtestMode: 'cash', backtestReq: 0, signalHistory: null, historyReq: 0, historyExpandedDates: new Set(), historyShowAllDays: false, autoScan: null, pins: [], pinnedItems: [], pinnedOnly: false, alerts: [], lastSeenAlertAt: 0, serviceStopped: false };
+const state = { stockQuotes: [], indexQuotes: [], quotes: [], selected: null, timer: null, signals: [], btst: [], signalStatus: null, signalLimit: 10, activeView: 'overview', overviewIndexes: null, exportStatus: null, watchlist: [], watchlistLoaded: false, watchChangeSort: null, watchSearchTimer: null, cashSummary: null, cashResults: [], cashQuery: '', cashSearchTimer: null, cashLoaded: false, cashTreeOpen: new Map(), cashSignals: [], cashSignalStatus: null, cashIntraday: { rows: [], meta: null, scanning: false }, intradayFilter: 'ALL', intradayMinRvol: 0, intradaySearch: '', intradayAutoRefresh: true, intradaySound: false, intradayView: 'cards', intradaySort: { col: 'rankScore', dir: 'desc' }, intradaySeenTop: new Set(), cashStrategies: null, strategyCategory: 'ALL', activeStrategyKey: 'ALL', strategiesMinTurnover: 10, strategiesMinClean: 'auto', strategiesMinScore: 65, strategiesStrict: 0, strategiesSearch: '', cashHistorySettings: null, cashHistoryStatus: null, cashHistoryBackfillRequested: false, cashChart: null, cashChartRequest: 0, analysis: null, analysisSuggestions: [], analysisSearchTimer: null, stockFields: null, deleteSuggestions: [], deleteSearchTimer: null, fundamentals: null, fundamentalSuggestions: [], fundamentalSearchTimer: null, news: [], newsStatus: null, newsSearchTimer: null, fiiDii: [], fiiDiiStatus: null, fiiDiiStarted: false, breadth: null, breadthMode: 'industries', breadthSelectedGroup: null, breadthDragging: false, backtest: null, backtestMode: 'cash', backtestReq: 0, signalHistory: null, historyReq: 0, historyExpandedDates: new Set(), historyShowAllDays: false, autoScan: null, pins: [], pinnedItems: [], pinnedOnly: false, alerts: [], lastSeenAlertAt: 0, serviceStopped: false };
 const renderSignatures = new Map();
 function changedRender(key, signature) {
   const prev = renderSignatures.get(key);
@@ -9,7 +9,7 @@ function changedRender(key, signature) {
 const $ = (selector) => document.querySelector(selector);
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
-const viewNames = { overview: 'Overview', watchlist: 'Watchlist', analysis: 'Analysis', signals: 'FnO Signals', options: 'Option intelligence', 'cash-signals': 'Cash signals', intraday: 'Intraday Cash', strategies: 'Strategies', backtest: 'Hit-Rate & Log', cash: 'Cash equities', fundamentals: 'Fundamentals', news: 'News', data: 'Data', settings: 'Settings' };
+const viewNames = { overview: 'Overview', watchlist: 'Watchlist', analysis: 'Analysis', signals: 'FnO Signals', options: 'Option intelligence', 'cash-signals': 'Cash signals', intraday: 'Intraday Cash', strategies: 'Strategies', backtest: 'Hit-Rate & Log', cash: 'Cash equities', fundamentals: 'Fundamentals', news: 'News', data: 'Data', industry: 'Industry', settings: 'Settings' };
 
 function toast(message) { const el = $('#toast'); el.textContent = message; el.classList.add('show'); clearTimeout(state.timer); state.timer = setTimeout(() => el.classList.remove('show'), 3200); }
 function api(path, options) { return fetch(path, options).then(async (response) => { const body = await response.json(); if (!response.ok || body.status === 'error') throw new Error(body.errors?.[0]?.message ?? 'Request failed.'); return body.data; }); }
@@ -28,21 +28,40 @@ function renderOptionChainHeaders() { document.querySelectorAll('.option-table-w
 function renderOptionRow(row, atm) { const call = row.call_options ?? {}; const put = row.put_options ?? {}; const c = call.market_data ?? {}; const p = put.market_data ?? {}; const cg = call.option_greeks ?? {}; const pg = put.option_greeks ?? {}; return `<tr class="${row.strike_price === atm?.strike_price ? 'atm' : ''}"><td>${renderOiChange(c)}</td><td>${number.format(c.oi ?? 0)}</td><td>${number.format(cg.iv ?? 0)}</td><td>${price(c.ltp)}</td><td>${number.format(cg.delta ?? 0)}</td><th>${number.format(row.strike_price)}</th><td>${number.format(pg.delta ?? 0)}</td><td>${price(p.ltp)}</td><td>${number.format(pg.iv ?? 0)}</td><td>${number.format(p.oi ?? 0)}</td><td>${renderOiChange(p)}</td></tr>`; }
 
 function openView(view, { updateHash = true } = {}) {
-  const nextView = validView(view); state.activeView = nextView;
+  const raw = String(view ?? '');
+  let nextView;
+  if (raw === 'industry' || raw.startsWith('industry/')) {
+    nextView = 'industry';
+    if (raw.startsWith('industry/')) {
+      const slug = raw.slice('industry/'.length);
+      try { state.breadthSelectedGroup = decodeURIComponent(slug); } catch { state.breadthSelectedGroup = slug; }
+    }
+  } else {
+    nextView = validView(raw);
+  }
+  state.activeView = nextView;
   document.querySelectorAll('[data-view-page]').forEach((page) => { const active = page.dataset.viewPage === nextView; page.hidden = !active; page.classList.toggle('active', active); });
-  document.querySelectorAll('[data-view]').forEach((link) => { const active = link.dataset.view === nextView; link.classList.toggle('active', active); active ? link.setAttribute('aria-current', 'page') : link.removeAttribute('aria-current'); });
-  $('#workspace-label').textContent = viewNames[nextView];
-  $('#market-region').textContent = nextView === 'analysis' && state.analysis ? (state.analysis.isFno ? 'INDIA / F&O' : 'INDIA / CASH') : ['cash', 'cash-signals', 'intraday', 'strategies', 'fundamentals', 'news', 'data'].includes(nextView) ? 'INDIA / CASH' : 'INDIA / F&O';
-  if (updateHash && location.hash !== `#${nextView}`) history.pushState(null, '', `#${nextView}`);
+  document.querySelectorAll('[data-view]').forEach((link) => {
+    const active = link.dataset.view === nextView || (nextView === 'industry' && link.dataset.view === 'data');
+    link.classList.toggle('active', active);
+    active ? link.setAttribute('aria-current', 'page') : link.removeAttribute('aria-current');
+  });
+  $('#workspace-label').textContent = nextView === 'industry' && state.breadthSelectedGroup ? state.breadthSelectedGroup : viewNames[nextView];
+  $('#market-region').textContent = nextView === 'analysis' && state.analysis ? (state.analysis.isFno ? 'INDIA / F&O' : 'INDIA / CASH') : ['cash', 'cash-signals', 'intraday', 'strategies', 'fundamentals', 'news', 'data', 'industry'].includes(nextView) ? 'INDIA / CASH' : 'INDIA / F&O';
+  const targetHash = nextView === 'industry' && state.breadthSelectedGroup
+    ? `#industry/${encodeURIComponent(state.breadthSelectedGroup)}`
+    : `#${nextView}`;
+  if (updateHash && location.hash !== targetHash) history.pushState(null, '', targetHash);
   const scrollHost = $('#workspace-scroll');
   if (scrollHost) scrollHost.scrollTop = 0;
-  if (['cash', 'cash-signals', 'intraday', 'strategies', 'fundamentals', 'analysis'].includes(nextView) && !state.cashLoaded) loadCashSummary();
+  if (['cash', 'cash-signals', 'intraday', 'strategies', 'fundamentals', 'analysis', 'industry'].includes(nextView) && !state.cashLoaded) loadCashSummary();
   if (nextView === 'cash-signals') loadCashSignals();
   if (nextView === 'intraday') loadCashIntraday({ autoScanIfEmpty: true });
   if (nextView === 'strategies') loadCashStrategies();
   if (nextView === 'backtest') loadBacktestView();
   if (nextView === 'news') loadNews();
   if (nextView === 'data') { loadFiiDii(); loadBreadthHeatmap(); }
+  if (nextView === 'industry') loadIndustryView();
   if (nextView === 'settings') { loadCashHistorySettings(); loadAutoScanSettings(); loadStockFields(); }
   if (nextView === 'watchlist') loadWatchlist();
   renderExportStatus(state.exportStatus);
@@ -834,14 +853,146 @@ async function loadFiiDii() {
 async function startFiiDiiSync() {
   try { await api('/api/data/fii-dii/sync', { method: 'POST' }); await loadFiiDii(); } catch (error) { toast(error.message); }
 }
-function heatClass(item) {
-  const b = item.breadthPct ?? 50;
-  const chg = item.avgChangePct ?? 0;
-  if (b >= 65 && chg >= 0.4) return 'strong-up';
-  if (b >= 52 || chg > 0.15) return 'mild-up';
-  if (b <= 35 && chg <= -0.4) return 'strong-down';
-  if (b < 48 || chg < -0.15) return 'mild-down';
-  return '';
+function breadthGroupCard(item, rank) {
+  const pct = item.breadthPct;
+  const chg = Number(item.avgChangePct);
+  const five = Number(item.avgFiveDayPct);
+  const toneClass = (Number.isFinite(pct) && pct >= 55) || (Number.isFinite(chg) && chg >= 0.4)
+    ? 'higher'
+    : (Number.isFinite(pct) && pct <= 42) || (Number.isFinite(chg) && chg <= -0.4)
+      ? 'declining'
+      : 'building';
+  const modeTag = state.breadthMode === 'sectors' ? 'SECTOR' : state.breadthMode === 'themes' ? 'THEME' : 'INDUSTRY';
+  const stateLabel = toneClass === 'higher' ? 'STRONG BREADTH' : toneClass === 'declining' ? 'WEAK BREADTH' : 'MIXED BREADTH';
+  const badgeText = Number.isFinite(chg) ? formatSignedPct(chg) : `${number.format(item.total ?? 0)} STK`;
+  const leaders = (item.leaders ?? []).map((lead) => {
+    const lChg = Number(lead.dayPct);
+    const cls = Number.isFinite(lChg) ? (lChg >= 0 ? 'up' : 'down') : '';
+    return `<button type="button" class="heat-leader ${cls}" data-analyze-symbol="${escapeHtml(lead.symbol)}" title="Analyze ${escapeHtml(lead.displayName ?? lead.symbol)}">${escapeHtml(lead.symbol)} ${Number.isFinite(lChg) ? `${lChg >= 0 ? '+' : ''}${lChg.toFixed(1)}%` : '—'}</button>`;
+  }).join('');
+  const pctClass = pct != null ? (pct >= 55 ? 'up' : pct <= 45 ? 'down' : '') : '';
+  const chgClass = Number.isFinite(chg) ? (chg >= 0 ? 'up' : 'down') : '';
+  const fiveClass = Number.isFinite(five) ? (five >= 0 ? 'up' : 'down') : '';
+  return `<article class="cash-signal-card ${toneClass}" data-cash-drill="${escapeHtml(item.name)}" role="button" tabindex="0" title="Click to open ${escapeHtml(item.name)} stock cards"><span class="cash-signal-card-top"><span class="cash-signal-stage">${modeTag} · ${stateLabel}</span><span class="card-top-actions"><b>${escapeHtml(badgeText)}</b></span></span><span class="cash-signal-identity"><span><h3>${escapeHtml(item.name)}</h3><p class="cash-signal-company">${number.format(item.advancing ?? 0)} adv · ${number.format(item.declining ?? 0)} dec · ${number.format(item.total ?? 0)} stocks</p></span><span class="cash-signal-rank">#${String(rank + 1).padStart(2, '0')}</span></span><div class="cash-signal-theme"><span>Top movers</span>${leaders ? `<div class="heat-leaders">${leaders}</div>` : '<small>Awaiting live quote refresh</small>'}</div><span class="cash-signal-metrics"><span><small>GREEN%</small><strong class="${pctClass}">${pct == null ? '—' : `${number.format(pct)}%`}</strong></span><span><small>1D AVG</small><strong class="${chgClass}">${formatSignedPct(chg)}</strong></span><span><small>5D AVG</small><strong class="${fiveClass}">${formatSignedPct(five)}</strong></span><span><small>ADV/TOT</small><strong>${number.format(item.advancing ?? 0)}/${number.format(item.total ?? 0)}</strong></span></span><span class="cash-signal-footer"><span>${item.signalCount ? `${number.format(item.signalCount)} Cash signal${item.signalCount === 1 ? '' : 's'}` : `${number.format(item.priced ?? 0)} priced`}</span><span>Open stock cards →</span></span></article>`;
+}
+function breadthGroupList(data = state.breadth) {
+  if (!data) return [];
+  if (state.breadthMode === 'sectors') return data.sectors ?? [];
+  if (state.breadthMode === 'themes') return data.themes ?? [];
+  return data.industries ?? data.themes ?? [];
+}
+function findBreadthGroup(name, data = state.breadth) {
+  if (!data || !name) return { list: [], index: -1, item: null, mode: state.breadthMode };
+  const primary = breadthGroupList(data);
+  const idx = primary.findIndex((item) => item.name === name);
+  if (idx !== -1) return { list: primary, index: idx, item: primary[idx], mode: state.breadthMode };
+  for (const [mode, arr] of [['industries', data.industries], ['themes', data.themes], ['sectors', data.sectors]]) {
+    const pos = (arr ?? []).findIndex((item) => item.name === name);
+    if (pos !== -1) return { list: arr, index: pos, item: arr[pos], mode };
+  }
+  return { list: primary, index: -1, item: null, mode: state.breadthMode };
+}
+function breadthStockCard(stock, rank) {
+  const chg = Number(stock.dayPct);
+  const five = Number(stock.fiveDayPct);
+  const toneClass = Number.isFinite(chg)
+    ? (chg > 0.05 ? 'higher' : chg < -0.05 ? 'declining' : 'building')
+    : 'building';
+  const stageLabel = stock.signal
+    ? String(stock.signal).toUpperCase()
+    : Number.isFinite(chg)
+      ? (chg > 0.05 ? 'ADVANCING' : chg < -0.05 ? 'DECLINING' : 'FLAT')
+      : 'EQUITY';
+  const badgeText = Number.isFinite(chg) ? formatSignedPct(chg) : (stock.segment || 'CASH');
+  const subPrimary = stock.businessTheme || stock.sector || 'NSE Equity';
+  const subSecondary = stock.businessSpecialization || stock.industry || 'Cash equity';
+  return `<article class="cash-signal-card ${toneClass}" data-copy-symbol="${escapeHtml(stock.symbol)}" role="button" tabindex="0" title="Click card to copy ${escapeHtml(stock.symbol)}"><span class="cash-signal-card-top"><span class="cash-signal-stage">${escapeHtml(stageLabel)}</span><span class="card-top-actions">${cardActionsHtml(stock.symbol, stock.exchangeToken)}<b>${escapeHtml(badgeText)}</b></span></span><span class="cash-signal-identity"><span><h3>${escapeHtml(stock.symbol)}</h3><p class="cash-signal-company">${escapeHtml(stock.displayName ?? stock.symbol)} · ${price(stock.lastPrice)}</p></span><span class="cash-signal-rank">#${String(rank + 1).padStart(2, '0')}</span></span><span class="cash-signal-theme"><span>${escapeHtml(subPrimary)}</span><small>${escapeHtml(subSecondary)}</small></span><span class="cash-signal-metrics"><span><small>PRICE</small><strong>${price(stock.lastPrice)}</strong></span><span><small>1D%</small><strong class="${chg >= 0 ? 'up' : 'down'}">${formatSignedPct(chg)}</strong></span><span><small>5D%</small><strong class="${five >= 0 ? 'up' : 'down'}">${formatSignedPct(five)}</strong></span><span><small>SEGMENT</small><strong>${escapeHtml(stock.segment ?? 'CASH')}</strong></span></span><span class="cash-signal-footer"><span>${escapeHtml(stock.industry ?? stock.sector ?? '—')}</span><span>Click card to copy · Analyse</span></span></article>`;
+}
+async function openIndustryView(groupName, { direction = null, updateHash = true } = {}) {
+  state.breadthSelectedGroup = groupName;
+  openView(`industry/${encodeURIComponent(groupName)}`, { updateHash });
+  if (direction) {
+    const grid = $('#industry-stock-grid');
+    if (grid) {
+      grid.classList.remove('slide-next', 'slide-prev');
+      void grid.offsetWidth;
+      grid.classList.add(direction > 0 ? 'slide-next' : 'slide-prev');
+    }
+  }
+}
+function stepIndustryGroup(delta) {
+  const { list, index } = findBreadthGroup(state.breadthSelectedGroup);
+  if (!list.length) return;
+  if (index === -1) { openIndustryView(list[0].name, { direction: delta }); return; }
+  const nextIdx = index + delta;
+  if (nextIdx < 0) {
+    openView('data');
+    return;
+  }
+  if (nextIdx < list.length) {
+    openIndustryView(list[nextIdx].name, { direction: delta });
+  }
+}
+async function loadIndustryView() {
+  if (!state.breadth?.industries) {
+    await loadBreadthHeatmap();
+  }
+  const groupName = state.breadthSelectedGroup || breadthGroupList()[0]?.name || '';
+  if (!groupName) {
+    renderIndustryPage({ stocks: [] });
+    return;
+  }
+  state.breadthSelectedGroup = groupName;
+  const found = findBreadthGroup(groupName);
+  if (found.item && Array.isArray(found.item.stocks)) {
+    renderIndustryPage({ ...found, stocks: found.item.stocks });
+    return;
+  }
+  // Fallback if backend process has not yet restarted with per-industry stocks array
+  try {
+    const search = await api(`/api/cash/search?q=${encodeURIComponent(groupName)}&limit=60`);
+    const fallbackStocks = (search.results ?? []).map((r) => ({
+      symbol: r.symbol,
+      displayName: r.display_name ?? r.displayName,
+      sector: r.sector,
+      industry: r.industry,
+      businessTheme: r.business_theme ?? r.businessTheme,
+      businessSpecialization: r.business_specialization ?? r.businessSpecialization,
+      segment: r.segment ?? 'CASH',
+      exchangeToken: r.exchange_token ?? r.exchangeToken ?? null,
+      lastPrice: null,
+      dayPct: null,
+      fiveDayPct: null,
+      signal: null
+    }));
+    renderIndustryPage({ ...found, stocks: fallbackStocks });
+  } catch {
+    renderIndustryPage({ ...found, stocks: [] });
+  }
+}
+function renderIndustryPage({ list = [], index = -1, item = null, mode = state.breadthMode, stocks = [] } = {}) {
+  const title = item?.name || state.breadthSelectedGroup || 'Industry';
+  const modeTitle = mode === 'sectors' ? 'SECTOR STOCKS' : mode === 'themes' ? 'BUSINESS THEME STOCKS' : 'INDUSTRY STOCKS';
+  $('#industry-page-kicker').textContent = modeTitle;
+  $('#industry-page-title').textContent = title;
+  $('#industry-board-title').textContent = `${title} · Cash-Style Stock Cards`;
+  $('#workspace-label').textContent = title;
+  const chg = item?.avgChangePct;
+  const metaParts = [
+    item?.breadthPct != null ? `${number.format(item.breadthPct)}% green (${item.advancing}/${item.priced})` : null,
+    chg != null ? `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}% avg 1D` : null,
+    'Swipe left/right to switch back & forth'
+  ].filter(Boolean);
+  $('#industry-page-meta').textContent = metaParts.join(' · ');
+  $('#industry-stock-count').textContent = `${number.format(stocks.length)} STOCKS`;
+  $('#industry-pos-pill').textContent = list.length && index !== -1 ? `${index + 1} / ${list.length}` : '—';
+  const prevBtn = $('#industry-prev-btn');
+  const nextBtn = $('#industry-next-btn');
+  if (prevBtn) prevBtn.textContent = index <= 0 ? '‹ Data' : '‹ Prev';
+  if (nextBtn) nextBtn.disabled = index === -1 || index >= list.length - 1;
+  $('#industry-stock-grid').innerHTML = stocks.length
+    ? stocks.map((stock, idx) => breadthStockCard(stock, idx)).join('')
+    : '<p class="signals-empty">No stocks matched this industry yet. Restart the server or run a quote refresh.</p>';
 }
 function renderBreadthHeatmap() {
   const data = state.breadth;
@@ -863,25 +1014,23 @@ function renderBreadthHeatmap() {
       <article><span>5D FII / DII NET</span><strong>${inst.fii5dNet == null ? '—' : flowText(inst.fii5dNet)}</strong><small>DII 5D: ${inst.dii5dNet == null ? '—' : flowText(inst.dii5dNet)}</small></article>
     `;
   }
-  const list = state.breadthMode === 'sectors' ? (data.sectors ?? []) : (data.themes ?? []);
+  const list = breadthGroupList(data);
   const container = $('#breadth-heatmap');
   if (!container) return;
-  container.innerHTML = list.length ? list.map((item) => {
-    const pct = item.breadthPct ?? 0;
-    const chg = item.avgChangePct;
-    const chgText = chg == null ? '—' : `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`;
-    const leaders = (item.leaders ?? []).map((lead) => `<button type="button" class="heat-leader" data-analyze-symbol="${escapeHtml(lead.symbol)}" title="Analyze ${escapeHtml(lead.displayName ?? lead.symbol)}">${escapeHtml(lead.symbol)} ${lead.dayPct >= 0 ? '+' : ''}${lead.dayPct.toFixed(1)}%</button>`).join('');
-    return `<article class="heat-tile ${heatClass(item)}" data-cash-drill="${escapeHtml(item.name)}" title="Click to explore ${escapeHtml(item.name)} in Cash research"><div class="heat-tile-head"><strong>${escapeHtml(item.name)}</strong><span class="${(chg ?? 0) >= 0 ? 'up' : 'down'}">${chgText}</span></div><div class="heat-bar"><i style="width:${Math.min(Math.max(pct, 4), 100)}%"></i></div><div class="heat-tile-meta"><span>${item.breadthPct == null ? '—' : `${number.format(item.breadthPct)}%`} green (${item.advancing}/${item.priced})</span><span>${item.signalCount ? `${item.signalCount} sig` : `${item.total} stocks`}</span></div>${leaders ? `<div class="heat-leaders">${leaders}</div>` : ''}</article>`;
-  }).join('') : '<p class="signals-empty">No breadth metrics available yet. Refresh quotes to populate price breadth.</p>';
+  container.innerHTML = list.length ? list.map((item, idx) => breadthGroupCard(item, idx)).join('') : '<p class="signals-empty">No breadth metrics available yet. Refresh quotes to populate price breadth.</p>';
+  if (state.activeView === 'industry' && state.breadthSelectedGroup) {
+    const found = findBreadthGroup(state.breadthSelectedGroup, data);
+    if (found.item && Array.isArray(found.item.stocks)) renderIndustryPage({ ...found, stocks: found.item.stocks });
+  }
 }
 async function loadBreadthHeatmap() {
   try {
     const data = await api('/api/data/breadth');
     state.breadth = data;
-    const sig = JSON.stringify([state.breadthMode, data.marketBreadth, data.institutionalContext?.latestDate, data.themes?.length, data.themes?.[0]?.avgChangePct]);
+    const sig = JSON.stringify([state.breadthMode, data.marketBreadth, data.institutionalContext?.latestDate, data.industries?.length, data.themes?.length, data.themes?.[0]?.avgChangePct]);
     if (changedRender('breadth', sig)) renderBreadthHeatmap();
   } catch (error) {
-    if (state.activeView === 'data') toast(`Market breadth unavailable: ${error.message}`);
+    if (state.activeView === 'data' || state.activeView === 'industry') toast(`Market breadth unavailable: ${error.message}`);
   }
 }
 const strategyNames = {
@@ -1980,6 +2129,7 @@ $('#scan-news').addEventListener('click', startNewsScan); $('#news-search').addE
 $('#sync-fii-dii').addEventListener('click', startFiiDiiSync);
 document.querySelectorAll('[data-breadth-mode]').forEach((button) => button.addEventListener('click', () => {
   state.breadthMode = button.dataset.breadthMode;
+  state.breadthSelectedGroup = null;
   document.querySelectorAll('[data-breadth-mode]').forEach((item) => item.classList.toggle('active', item === button));
   renderBreadthHeatmap();
 }));
@@ -1987,8 +2137,73 @@ $('#breadth-heatmap').addEventListener('click', (event) => {
   const leader = event.target.closest('[data-analyze-symbol]');
   if (leader) { event.stopPropagation(); openStockAnalysis(leader.dataset.analyzeSymbol); return; }
   const tile = event.target.closest('[data-cash-drill]');
-  if (tile) openCashResearchWith(tile.dataset.cashDrill);
+  if (tile) openIndustryView(tile.dataset.cashDrill);
 });
+$('#breadth-heatmap').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  if (event.target.closest('button[data-analyze-symbol]')) return;
+  const tile = event.target.closest('[data-cash-drill]');
+  if (!tile) return;
+  event.preventDefault();
+  openIndustryView(tile.dataset.cashDrill);
+});
+$('#industry-back-btn')?.addEventListener('click', () => openView('data'));
+$('#industry-prev-btn')?.addEventListener('click', () => stepIndustryGroup(-1));
+$('#industry-next-btn')?.addEventListener('click', () => stepIndustryGroup(1));
+$('#industry-stock-grid')?.addEventListener('click', (event) => {
+  if (state.breadthDragging || event.target.closest('a[href], [data-pin-symbol]')) return;
+  const analyzeLink = event.target.closest('[data-analyze-symbol]');
+  if (analyzeLink) { event.stopPropagation(); openStockAnalysis(analyzeLink.dataset.analyzeSymbol); return; }
+  const card = event.target.closest('[data-copy-symbol]');
+  if (card) copySymbol(card.dataset.copySymbol, card);
+});
+(() => {
+  const page = $('#industry');
+  if (!page) return;
+  let touchX = 0;
+  let touchY = 0;
+  let dragX = 0;
+  let dragY = 0;
+  let wheelLockUntil = 0;
+  page.addEventListener('touchstart', (e) => {
+    touchX = e.touches?.[0]?.clientX ?? 0;
+    touchY = e.touches?.[0]?.clientY ?? 0;
+  }, { passive: true });
+  page.addEventListener('touchend', (e) => {
+    const dx = (e.changedTouches?.[0]?.clientX ?? touchX) - touchX;
+    const dy = (e.changedTouches?.[0]?.clientY ?? touchY) - touchY;
+    if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      stepIndustryGroup(dx < 0 ? 1 : -1);
+    }
+  }, { passive: true });
+  page.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('a[href], button, [data-pin-symbol]')) return;
+    dragX = e.clientX;
+    dragY = e.clientY;
+    state.breadthDragging = false;
+    const onUp = (up) => {
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      const dx = up.clientX - dragX;
+      const dy = up.clientY - dragY;
+      if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+        state.breadthDragging = true;
+        stepIndustryGroup(dx < 0 ? 1 : -1);
+        setTimeout(() => { state.breadthDragging = false; }, 60);
+      }
+    };
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  });
+  page.addEventListener('wheel', (e) => {
+    const now = Date.now();
+    if (now < wheelLockUntil) return;
+    if (Math.abs(e.deltaX) > 45 && Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.4) {
+      wheelLockUntil = now + 420;
+      stepIndustryGroup(e.deltaX > 0 ? 1 : -1);
+    }
+  }, { passive: true });
+})();
 document.querySelectorAll('[data-backtest-mode]').forEach((button) => button.addEventListener('click', () => {
   state.backtestMode = button.dataset.backtestMode;
   document.querySelectorAll('[data-backtest-mode]').forEach((item) => item.classList.toggle('active', item === button));
@@ -2096,8 +2311,17 @@ $('#alerts-list').addEventListener('click', (event) => {
 document.addEventListener('keydown', (event) => {
   const tag = document.activeElement?.tagName;
   const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable;
-  if (event.key === 'Escape') { closeAllPopovers(); return; }
+  if (event.key === 'Escape') {
+    closeAllPopovers();
+    if (state.activeView === 'industry') openView('data');
+    return;
+  }
   if (inField || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (state.activeView === 'industry' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    event.preventDefault();
+    stepIndustryGroup(event.key === 'ArrowRight' ? 1 : -1);
+    return;
+  }
   if (event.key === '/') {
     event.preventDefault();
     const map = { watchlist: '#symbol-search', analysis: '#analysis-symbol', cash: '#cash-search', intraday: '#intraday-search', strategies: '#strategies-search', fundamentals: '#fundamentals-symbol', news: '#news-search' };

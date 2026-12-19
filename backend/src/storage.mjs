@@ -682,9 +682,9 @@ export function openStore(path) {
     FROM instrument_allowlist
   `);
   const listBreadthUniverseStmt = db.prepare(`
-    SELECT a.symbol, a.display_name, a.sector, a.business_theme, a.segment,
-      m.instrument_key, q.last_price_paise, q.close_price_paise,
-      c.signal, l.level_json
+    SELECT a.symbol, a.display_name, a.sector, a.industry, a.business_theme, a.business_specialization, a.segment,
+      m.instrument_key, m.exchange_token, q.last_price_paise, q.close_price_paise,
+      c.signal, c.rank_score, l.level_json
     FROM instrument_allowlist a
     LEFT JOIN instrument_mapping m ON m.symbol = a.symbol
     LEFT JOIN quote_latest q ON q.instrument_key = m.instrument_key
@@ -1467,17 +1467,24 @@ export function openStore(path) {
         }
         const quoteLast = fromPaise(row.last_price_paise);
         const quotePrev = fromPaise(row.close_price_paise);
+        const histPrev = Array.isArray(level?.recentCloses) && level.recentCloses.length >= 2
+          ? level.recentCloses[level.recentCloses.length - 2]
+          : null;
         return {
           symbol: row.symbol,
           displayName: row.display_name,
           sector: row.sector,
+          industry: row.industry,
           businessTheme: row.business_theme,
+          businessSpecialization: row.business_specialization,
           segment: row.segment,
           instrumentKey: row.instrument_key ?? null,
+          ...(row.exchange_token ? { exchangeToken: row.exchange_token } : {}),
           lastPrice: quoteLast ?? level?.previousClose ?? null,
-          previousClose: quotePrev ?? level?.fiveSessionBase ?? null,
+          previousClose: quotePrev ?? histPrev ?? level?.fiveSessionBase ?? null,
           fiveSessionBase: level?.fiveSessionBase ?? null,
-          signal: row.signal ?? null
+          signal: row.signal ?? null,
+          rankScore: row.rank_score ?? null
         };
       });
     },
