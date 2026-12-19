@@ -1,0 +1,25 @@
+.settings-card{max-width:760px}.settings-card-heading{display:flex;align-items:start;justify-content:space-between;gap:1rem}.settings-card-heading h2{margin:0;font-size:1.15rem;letter-spacing:-.04em}.settings-card-heading p:not(.kicker){max-width:37rem;margin:.45rem 0 0;color:var(--muted);font-size:.86rem;line-height:1.6}.settings-controls{display:flex;align-items:end;gap:.65rem;margin-top:1.2rem}.settings-controls label{display:grid;gap:5px;color:var(--subtle);font:.7rem "IBM Plex Mono",monospace;letter-spacing:.06em}.settings-controls input{min-height:38px;padding:.45rem .55rem;border:1px solid #3b4960;border-radius:6px;background:#0e141e;color:var(--text);font-size:.82rem}.cash-history-progress{margin-top:1rem;padding:.9rem;border:1px solid rgba(143,161,255,.35);border-radius:8px;background:linear-gradient(135deg,rgba(81,102,205,.16),rgba(12,19,30,.55))}.cash-history-progress-top{display:flex;align-items:end;justify-content:space-between;gap:.8rem}.cash-history-progress-top .kicker{margin:0 0 .25rem}.cash-history-progress strong{display:block;font-size:.95rem;letter-spacing:-.02em}.cash-history-progress-top>span{color:var(--subtle);font:.69rem "IBM Plex Mono",monospace;white-space:nowrap}.cash-history-meter{height:5px;overflow:hidden;margin:.8rem 0 .65rem;border-radius:99px;background:#253047}.cash-history-meter i{display:block;width:0;height:100%;border-radius:inherit;background:linear-gradient(90deg,#7e91ed,#b7c3ff);box-shadow:0 0 10px rgba(153,171,255,.7);transition:width .35s ease}.cash-history-progress p{margin:0;color:var(--muted);font-size:.78rem;line-height:1.5}.settings-status{margin-top:1rem;padding-top:.85rem;border-top:1px solid var(--line);color:var(--muted);font:.78rem "IBM Plex Mono",monospace;line-height:1.6}.shutdown-card{margin-top:1rem;border-color:rgba(255,143,165,.34)}.danger-button{min-height:38px;border:1px solid rgba(255,143,165,.75);border-radius:7px;padding:.55rem .8rem;background:rgba(110,33,55,.42);color:#ffd9e1;font-size:.82rem;font-weight:700;transition:border-color .16s ease,background .16s ease,box-shadow .16s ease}.danger-button:hover{border-color:#ff9ab0;background:rgba(137,42,68,.58);box-shadow:0 6px 18px rgba(190,57,91,.18)}.danger-button:disabled{cursor:wait;opacity:.55}
+.stock-manage-card{margin-top:1rem;max-width:940px}
+.auto-scan-card{margin-top:1rem;max-width:940px}
+.auto-scan-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.85rem;margin-top:1.1rem}
+.auto-scan-grid label{display:grid;gap:5px;color:var(--subtle);font:.68rem "IBM Plex Mono",monospace;letter-spacing:.06em}
+.auto-scan-grid select{width:100%;min-height:40px;padding:.45rem .6rem;border:1px solid rgba(63,83,118,.95);border-radius:7px;background:rgba(9,15,25,.74);color:var(--text);font-size:.83rem}
+.auto-scan-toggles{display:flex;flex-wrap:wrap;gap:1.15rem;margin-top:1rem}
+.switch-row{display:inline-flex;align-items:center;gap:.55rem;color:var(--text);font-size:.85rem;cursor:pointer}
+.switch-row input{width:16px;height:16px;accent-color:var(--accent)}
+@media(max-width:900px){.auto-scan-grid{grid-template-columns:1fr}}
+.stock-form{margin-top:1.1rem}
+.stock-form-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.85rem}
+.stock-form-grid label,.field-combo label{display:grid;gap:5px;color:var(--subtle);font:.68rem "IBM Plex Mono",monospace;letter-spacing:.06em}
+.stock-form-grid input,.stock-form-grid select{width:100%;min-height:40px;padding:.48rem .65rem;border:1px solid rgba(63,83,118,.95);border-radius:7px;background:rgba(9,15,25,.74);color:var(--text);font-size:.83rem}
+.field-combo{position:relative}
+.field-suggestions{position:absolute;z-index:12;top:calc(100% + 4px);right:0;left:0;max-height:220px;overflow:auto;border:1px solid #3b4a61;border-radius:8px;background:#111925;box-shadow:0 14px 28px rgba(0,0,0,.4)}
+.field-suggestions button{display:flex;align-items:center;justify-content:space-between;width:100%;padding:9px 11px;border:0;border-top:1px solid #202c3d;background:transparent;color:var(--text);font-size:.8rem;text-align:left}
+.field-suggestions button:first-child{border-top:0}
+.field-suggestions button:hover{background:#1a2639}
+.stock-delete-section{margin-top:1.35rem;padding-top:1.15rem;border-top:1px solid var(--line)}
+.stock-delete-heading p:not(.kicker){margin:.2rem 0 .85rem;color:var(--muted);font-size:.84rem;line-height:1.55}
+.stock-delete-row{display:flex;align-items:center;gap:.75rem}
+.stock-delete-row .fundamentals-autocomplete{flex:1}
+@media(max-width:900px){.stock-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.settings-card-heading,.settings-controls,.stock-delete-row{display:block}.settings-card-heading .count-pill{display:inline-block;margin-top:.75rem}.settings-controls>*+*,.stock-delete-row>*+*{margin-top:.65rem}.settings-controls input,.settings-controls button,.stock-delete-row button{width:100%}.stock-form-grid{grid-template-columns:1fr}.cash-history-progress-top{align-items:start;flex-direction:column;gap:.45rem}}

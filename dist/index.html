@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#070b14" />
+    <title>MarketScope | F&O Terminal</title>
+    <meta name="description" content="Private F&O market-data terminal powered by a local Upstox data service." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./watchlist.css" />
+    <link rel="stylesheet" href="./cash-tree.css" />
+    <link rel="stylesheet" href="./fundamentals.css" />
+    <link rel="stylesheet" href="./analysis.css" />
+    <link rel="stylesheet" href="./news.css" />
+    <link rel="stylesheet" href="./data.css" />
+    <link rel="stylesheet" href="./backtest.css" />
+    <link rel="stylesheet" href="./settings.css" />
+    <link rel="stylesheet" href="./intraday.css" />
+    <link rel="stylesheet" href="./strategies.css" />
+    <link rel="stylesheet" href="./theme.css" />
+  </head>
+  <body>
+    <div class="ambient ambient-a"></div>
+    <div class="ambient ambient-b"></div>
+    <div class="terminal-shell">
+      <aside class="rail">
+        <a class="brand" href="#overview" data-view="overview" aria-label="MarketScope home"><span class="brand-orbit"></span><span>Market<span>Scope</span></span></a>
+        <p class="rail-label">WORKSPACE</p>
+        <nav class="rail-nav" aria-label="Workspace navigation">
+          <a class="rail-link active" href="#overview" data-view="overview"><span aria-hidden="true">▦</span> Overview</a>
+          <a class="rail-link" href="#watchlist" data-view="watchlist"><span aria-hidden="true">◌</span> Watchlist</a>
+          <a class="rail-link" href="#analysis" data-view="analysis"><span aria-hidden="true">◎</span> Analysis</a>
+          <a class="rail-link" href="#signals" data-view="signals"><span aria-hidden="true">✦</span> FnO Signals <b id="rail-signal-count">—</b></a>
+          <a class="rail-link" href="#options" data-view="options"><span aria-hidden="true">⌘</span> Option intelligence</a>
+          <a class="rail-link" href="#cash-signals" data-view="cash-signals"><span aria-hidden="true">◈</span> Cash signals <b id="rail-cash-signal-count">—</b></a>
+          <a class="rail-link" href="#intraday" data-view="intraday"><span aria-hidden="true">⚡</span> Intraday Cash <b id="rail-intraday-count">—</b></a>
+          <a class="rail-link" href="#strategies" data-view="strategies"><span aria-hidden="true">❖</span> Strategies <b id="rail-strategies-count">—</b></a>
+          <a class="rail-link" href="#backtest" data-view="backtest"><span aria-hidden="true">◉</span> Hit-Rate &amp; Log</a>
+          <a class="rail-link" href="#cash" data-view="cash"><span aria-hidden="true">◇</span> Cash research</a>
+          <a class="rail-link" href="#fundamentals" data-view="fundamentals"><span aria-hidden="true">▤</span> Fundamentals</a>
+          <a class="rail-link" href="#news" data-view="news"><span aria-hidden="true">◒</span> News <b id="rail-news-count">—</b></a>
+          <a class="rail-link" href="#data" data-view="data"><span aria-hidden="true">▥</span> Data</a>
+          <a class="rail-link" href="#settings" data-view="settings"><span aria-hidden="true">⚙</span> Settings</a>
+        </nav>
+        <div class="rail-bottom"><div id="rail-feed" class="feed-card"><span class="status-dot neutral"></span><div><strong>Connecting</strong><small>Local data service</small></div></div><p>PRIVATE TERMINAL<br><span>Read-only market data</span></p></div>
+      </aside>
+
+      <main id="workspace-scroll" class="main-workspace">
+        <header class="topbar"><div class="crumb"><span class="pulse"></span><span id="market-region">INDIA / F&O</span><i></i><strong id="workspace-label">Overview</strong></div><div class="topbar-actions"><span id="last-sync" class="last-sync">Syncing…</span><div class="alerts-wrap"><button id="alerts-button" class="outline-button alerts-btn" type="button" aria-expanded="false" aria-controls="alerts-popover" title="Live Auto-Scan Alerts">🔔 <span id="alerts-count">0</span></button><div id="alerts-popover" class="alerts-popover" hidden><div class="alerts-popover-head"><strong>LIVE AUTO-SCAN ALERTS</strong><small id="alerts-subtitle">Pinned &amp; 5/5 setups</small></div><div id="alerts-list" class="alerts-list"><p class="alerts-empty">No new scan alerts yet.</p></div></div></div><button id="export-signals" class="outline-button" type="button">Export</button><button id="refresh-button" class="outline-button" type="button">Refresh quotes</button><button class="avatar" type="button" aria-label="Local operator">AG</button></div></header>
+
+        <section id="overview" class="page-view active" data-view-page="overview">
+          <div class="hero">
+            <div><p class="kicker">NIFTY 50 &amp; BANK NIFTY · LIVE INTRADAY</p><h1>Index overview.</h1><p class="hero-copy">Daily intraday charts with live option-chain support, resistance, and intraday buy/sell research signals.</p><div class="hero-actions"><button class="primary-button" type="button" data-open-view="signals">View FnO signals</button><button class="text-button" type="button" data-open-view="analysis">Stock analysis</button></div></div>
+            <div class="overview-controls">
+              <label>INTERVAL<select id="overview-interval"><option value="1">1 MIN</option><option value="5" selected>5 MIN</option><option value="15">15 MIN</option></select></label>
+              <label>EXPIRY<select id="overview-expiry"><option value="auto" selected>Nearest active</option><option value="current_week">Current week</option><option value="current_month">Current month</option></select></label>
+              <div class="hero-chip"><span class="status-dot neutral"></span><div><small>FEED</small><strong id="feed-state">Connecting</strong><p id="feed-detail">Checking local collector…</p></div></div>
+            </div>
+          </div>
+          <section class="stats-grid" aria-label="Market summary"><article class="stat-card"><span>F&O UNIVERSE</span><strong id="stat-instruments">—</strong><small>Mapped NSE underlyings</small></article><article class="stat-card"><span>LIVE QUOTES</span><strong id="stat-quotes">—</strong><small>Latest prices in local store</small></article><article class="stat-card"><span>STREAM MODE</span><strong id="stat-mode">—</strong><small>Bandwidth-conscious feed</small></article><article class="stat-card accent"><span>EXECUTION</span><strong>Protected</strong><small>Market data only</small></article></section>
+          <section id="overview-indexes" class="overview-indexes" aria-live="polite">
+            <div class="analysis-empty"><strong>Loading Nifty 50 and Bank Nifty…</strong><p>Fetching today&apos;s intraday candles and live option chains.</p></div>
+          </section>
+        </section>
+
+        <section id="watchlist" class="page-view" data-view-page="watchlist" hidden>
+          <div class="page-heading watchlist-heading">
+            <div><p class="kicker">CASH + F&amp;O</p><h1>Watchlist.</h1><p>Click any row to open full Analysis, or flip the Pinned switch to inspect your starred stocks in table view.</p></div>
+            <div class="page-actions"><button id="refresh-watchlist" class="outline-button" type="button">Refresh LTP</button><span id="watch-count" class="count-pill">—</span></div>
+          </div>
+          <article class="panel watchlist-panel">
+            <div class="watch-toolbar">
+              <div class="watch-toolbar-left">
+                <label class="search-box"><span aria-hidden="true">⌕</span><input id="symbol-search" autocomplete="off" placeholder="Search symbol, company, theme, or specialization" /></label>
+                <div class="watch-switch" role="group" aria-label="Watchlist view mode">
+                  <button type="button" class="active" data-watch-mode="all" aria-pressed="true">All stocks</button>
+                  <button type="button" data-watch-mode="pinned" aria-pressed="false">★ Pinned <b id="watch-pinned-count">0</b></button>
+                </div>
+              </div>
+              <span id="watch-visible" class="helper-text">Loading universe…</span>
+            </div>
+            <div class="watch-table-wrap">
+              <table class="watch-table">
+                <thead>
+                  <tr>
+                    <th class="col-pin" aria-label="Pin">★</th>
+                    <th>SYMBOL</th>
+                    <th>BUSINESS THEME</th>
+                    <th>SPECIALIZATION</th>
+                    <th>ACTIVE SIGNAL</th>
+                    <th class="num">LTP</th>
+                    <th class="num"><button id="sort-watch-change" class="watch-sort" type="button" aria-label="Sort by percentage change">CHANGE <i>↕</i></button></th>
+                  </tr>
+                </thead>
+                <tbody id="watch-rows" aria-live="polite"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <section id="analysis" class="page-view" data-view-page="analysis" hidden>
+          <div class="page-heading analysis-heading"><div><p class="kicker">RESEARCH / STOCK ANALYSIS</p><h1>Stock analysis.</h1><p>Search any Cash or F&amp;O stock for buy/sell technical &amp; momentum signals, company fundamentals, and F&amp;O option chain analysis.</p></div></div>
+          <section class="analysis-toolbar panel">
+            <div class="fundamentals-autocomplete">
+              <label class="search-box"><span aria-hidden="true">⌕</span><input id="analysis-symbol" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="analysis-suggestions" autocomplete="off" spellcheck="false" placeholder="Search stock symbol or company, e.g. RELIANCE, INTERARCH" /></label>
+              <div id="analysis-suggestions" class="fundamentals-suggestions" role="listbox" hidden></div>
+            </div>
+            <label>STATEMENT<select id="analysis-type"><option value="consolidated">Consolidated</option><option value="standalone">Standalone</option></select></label>
+            <label>PERIOD<select id="analysis-period"><option value="yearly">Annual</option><option value="quarterly">Quarterly income</option></select></label>
+            <button id="load-analysis" class="primary-button" type="button">Analyze</button>
+          </section>
+          <p id="analysis-status" class="analysis-status">Enter a Cash or F&amp;O stock to run technical, momentum, fundamental, and F&amp;O option-chain analysis.</p>
+          <div id="analysis-stack" class="analysis-stack">
+            <section id="analysis-overview"><div class="analysis-empty"><strong>Search a stock above.</strong><p>Buy/Sell signal, key price levels, fundamentals, and F&amp;O option chain analysis (when applicable) will appear here.</p></div></section>
+            <section id="analysis-fundamentals-wrap" hidden>
+              <div class="analysis-block-heading"><div><p class="kicker">COMPANY FUNDAMENTALS</p><h2>Financials &amp; ownership</h2></div></div>
+              <div id="analysis-fundamentals" class="fundamentals-content"></div>
+            </section>
+            <section id="analysis-options-wrap" hidden>
+              <div class="analysis-block-heading">
+                <div><p class="kicker">F&amp;O DERIVATIVES</p><h2 id="analysis-option-title">Option chain analysis</h2></div>
+                <div class="analysis-option-controls"><label>EXPIRY<select id="analysis-expiry"><option value="current_month">Current month</option><option value="current_week">Current week</option><option value="next_week">Next week</option><option value="next_month">Next month</option></select></label><button id="analysis-open-options" class="outline-button" type="button">Open in Options ↗</button></div>
+              </div>
+              <div id="analysis-options"></div>
+            </section>
+          </div>
+        </section>
+
+        <section id="signals" class="page-view" data-view-page="signals" hidden>
+          <div class="page-heading signals-heading"><div><p class="kicker">F&O</p><h1>FnO signals.</h1><p id="signals-subtitle">Ranked research setups from option chains and chart context.</p></div><div class="page-actions"><div class="limit-control" aria-label="Number of setups per side"><span>SHOW</span><button class="limit-button active" type="button" data-signal-limit="10" aria-pressed="true">10</button><button class="limit-button" type="button" data-signal-limit="15" aria-pressed="false">15</button><button class="limit-button" type="button" data-signal-limit="20" aria-pressed="false">20</button></div><button id="export-fno-csv" class="outline-button" type="button">Export</button><button id="scan-signals" class="primary-button" type="button">Refresh</button></div></div>
+          <div class="signals-status"><span id="signals-progress">No scan started</span><span id="signals-updated">—</span></div>
+          <section class="signal-board" aria-labelledby="rankings-title"><div class="board-heading"><div><h2 id="rankings-title">Top FnO setups by direction</h2><p id="signals-count">Showing top 10 bullish and bearish setups.</p></div><div class="legend"><span><i class="legend-dot positive"></i>Bullish</span><span><i class="legend-dot negative"></i>Bearish</span></div></div><div id="signals-grid" class="signals-grid"><p class="signals-empty">Run a universe scan to rank full-chain and chart signals.</p></div></section>
+          <section class="btst-panel"><div><p class="kicker">BTST OPTION BUYING</p><h2>Live OI next-session watchlist</h2></div><div id="btst-grid" class="btst-grid"><p class="signals-empty">Run the universe scan to find live OI BTST watches.</p></div></section>
+        </section>
+
+        <section id="options" class="page-view" data-view-page="options" hidden><div class="page-heading option-heading"><div><p class="kicker">F&O</p><h1>Option chain.</h1><p id="option-subtitle">Select an underlying and expiry to load its chain.</p></div><div class="control-row"><label>UNDERLYING<select id="option-symbol"></select></label><label>EXPIRY<select id="option-expiry"><option value="current_month">Current month</option><option value="current_week">Current week</option><option value="next_week">Next week</option><option value="next_month">Next month</option></select></label><button id="load-chain" class="primary-button" type="button">Load</button></div></div><div class="option-metrics"><article><span>SPOT</span><strong id="metric-spot">—</strong></article><article><span>PCR / ACTIVE</span><strong id="metric-pcr">—</strong></article><article><span>ATM · MAX PAIN</span><strong id="metric-atm">—</strong></article><article><span>EXPECTED RANGE</span><strong id="metric-range">—</strong></article><article><span>OI CHG (PE / CE)</span><strong id="metric-oi-chg">—</strong></article><article><span>CHAIN ANALYSED</span><strong id="metric-rows">—</strong></article></div><section id="combined-signal" class="combined-signal" aria-live="polite"><div class="signal-heading"><div><p class="kicker">COMBINED SIGNAL</p><h2 id="signal-headline">Load the chain for a combined signal</h2></div><span id="signal-confidence" class="signal-confidence">Awaiting data</span></div><p id="signal-explanation" class="signal-explanation">Combines the full chain with one month of daily chart context. Research only.</p><div id="signal-factors" class="signal-factors"></div><p id="signal-confirmation" class="signal-confirmation"></p></section><section id="chain-analysis" class="chain-analysis" aria-live="polite"><div class="analysis-heading"><div><p class="kicker">POSITIONING</p><h2 id="analysis-headline">Load the chain to analyse positioning</h2></div><span id="analysis-confidence" class="analysis-confidence">Snapshot required</span></div><p id="analysis-explanation" class="analysis-explanation">PCR, OI walls, max pain, implied move, IV skew, and OI change.</p><div id="analysis-signals" class="analysis-signals"></div></section><section id="btst-analysis" class="btst-analysis" aria-live="polite"><div class="analysis-heading"><div><p class="kicker">BTST CHECK</p><h2 id="btst-headline">Load a full option chain</h2></div><span id="btst-confidence" class="analysis-confidence">Awaiting data</span></div><p id="btst-explanation" class="analysis-explanation">Checks ATM-band call OI breadth, PCR, and room to the nearest OI wall.</p><div id="btst-checks" class="btst-checks"></div></section><div class="option-table-wrap"><table><thead><tr><th colspan="5" class="call-head">CALLS</th><th class="strike-head">STRIKE</th><th colspan="5" class="put-head">PUTS</th></tr><tr><th title="Change in open interest">CHG OI</th><th>OI</th><th>IV</th><th>LTP</th><th>Δ</th><th></th><th>Δ</th><th>LTP</th><th>IV</th><th>OI</th><th title="Change in open interest">CHG OI</th></tr></thead><tbody id="option-chain-body"><tr class="empty-row"><td colspan="11">Load an approved F&O option chain to see market depth, OI, OI change, and Greeks.</td></tr></tbody></table></div></section>
+
+        <section id="cash-signals" class="page-view" data-view-page="cash-signals" hidden>
+          <div class="page-heading cash-signal-heading"><div><h1>Cash signals</h1></div><div class="page-actions"><button id="export-cash-csv" class="outline-button" type="button">Export</button><button id="scan-cash-signals" class="primary-button" type="button">Refresh Cash signals</button></div></div>
+          <div class="cash-signal-status"><span id="cash-signal-progress">No Cash scan started</span><span id="cash-signal-updated">One-year daily cache · fast local ranking</span></div>
+          <section class="cash-signal-board"><div class="cash-signal-board-heading"><div><h2>Daily Cash Signals (Non-Duplicate)</h2><p id="cash-signal-subtitle">Showing all qualifying non-duplicate stocks with Quant Score ≥ 65 across all 4 strategies.</p></div><span id="cash-signal-count" class="count-pill">—</span></div><div class="cash-signal-rules"><span>SCORE ≥ 65</span><span>ALL 4 STRATEGIES</span><span>NO DUPLICATES</span></div><div id="cash-signal-grid" class="cash-signal-grid"><p class="signals-empty">Build the Cash scan to evaluate all 4 strategies.</p></div></section>
+        </section>
+
+        <section id="intraday" class="page-view" data-view-page="intraday" hidden>
+          <div class="page-heading intraday-heading">
+            <div><p class="kicker">CASH / 5-MIN FRAME · TOP 25 MAX</p><h1>Intraday scanner.</h1><p>Two-stage 5-minute analysis across 1,468+ Cash equities: live ORB, EMA9/20, 5m volume spikes, Sudden Pumps, and Fresh HOD Breakouts.</p></div>
+            <div class="intraday-actions">
+              <label class="intraday-auto-toggle" title="Play a chime when a new Sudden Pump or Fresh HOD appears"><input id="intraday-sound-toggle" type="checkbox" /> Sound alert</label>
+              <label class="intraday-auto-toggle"><input id="intraday-auto-refresh" type="checkbox" checked /> Auto 15s</label>
+              <button id="export-intraday-csv" class="outline-button" type="button">Export CSV</button>
+              <button id="scan-intraday" class="primary-button" type="button">Scan Intraday Now</button>
+            </div>
+          </div>
+          <div id="intraday-summary" class="intraday-summary">
+            <article><span>NIFTY 50</span><strong>—</strong><small>Benchmark baseline</small></article>
+            <article><span>TOP PICKED (MAX 25)</span><strong>—</strong><small>5m analyzed setups</small></article>
+            <article><span>CASH BREADTH</span><strong>—</strong><small>Advancing vs declining</small></article>
+            <article><span>LAST SCAN</span><strong>—</strong><small>Full quotes + 5m candles</small></article>
+          </div>
+          <div class="panel intraday-toolbar">
+            <div class="intraday-filters">
+              <div class="breadth-mode" role="group" aria-label="Intraday strategy filter">
+                <button type="button" class="active" data-intraday-filter="ALL">All Top</button>
+                <button type="button" data-intraday-filter="Fresh HOD Breakout">Fresh HOD</button>
+                <button type="button" data-intraday-filter="Sudden Pump">Sudden Pump</button>
+                <button type="button" data-intraday-filter="VWAP Pullback">VWAP Pullback</button>
+                <button type="button" data-intraday-filter="Fresh LOD Breakdown">LOD Breakdown</button>
+              </div>
+              <label class="intraday-rvol-label">MIN RVOL<select id="intraday-min-rvol"><option value="0" selected>All RVOL</option><option value="1.5">1.5×+</option><option value="2">2.0×+</option><option value="3">3.0×+</option></select></label>
+              <div class="watch-switch" role="group" aria-label="Intraday layout">
+                <button type="button" class="active" data-intraday-view="cards" aria-pressed="true">Cards</button>
+                <button type="button" data-intraday-view="table" aria-pressed="false">Table</button>
+              </div>
+            </div>
+            <label class="search-box"><span aria-hidden="true">⌕</span><input id="intraday-search" autocomplete="off" placeholder="Filter symbol, theme, or strategy…" /></label>
+          </div>
+          <div id="intraday-board" class="intraday-board"><p class="signals-empty">Click Scan Intraday Now to screen top Cash intraday setups in 5m frame.</p></div>
+        </section>
+
+        <section id="strategies" class="page-view" data-view-page="strategies" hidden>
+          <div class="page-heading strategies-heading">
+            <div><h1>Strategies</h1></div>
+            <div class="strategies-actions">
+              <button id="export-strategies-csv" class="outline-button" type="button">Export</button>
+              <button id="scan-strategies-live" class="primary-button" type="button">Blend Live Today &amp; Scan</button>
+            </div>
+          </div>
+          <div class="panel strategies-toolbar">
+            <div class="strategies-top-bar">
+              <div id="strategies-category-pills" class="strategies-cat-pills" role="tablist" aria-label="Strategy categories"></div>
+              <div class="strategies-top-right">
+                <label class="search-box strategies-search-inline"><span aria-hidden="true">⌕</span><input id="strategies-search" autocomplete="off" placeholder="Search symbol, sector, stage…" /></label>
+                <span id="strategies-meta" class="helper-text strategies-meta-inline">Ready</span>
+              </div>
+            </div>
+            <div class="strategies-seg-bar" aria-label="Quantitative filters">
+              <div class="seg-group">
+                <span class="seg-label">SCORE</span>
+                <div class="seg-pills" data-filter-group="score">
+                  <button type="button" class="seg-pill" data-filter-score="55">55+</button>
+                  <button type="button" class="seg-pill active" data-filter-score="65">65+</button>
+                  <button type="button" class="seg-pill" data-filter-score="75">75+</button>
+                  <button type="button" class="seg-pill" data-filter-score="85">85+</button>
+                </div>
+              </div>
+              <div class="seg-group">
+                <span class="seg-label">CLEANLINESS</span>
+                <div class="seg-pills" data-filter-group="clean">
+                  <button type="button" class="seg-pill active" data-filter-clean="auto" title="Auto — Strategy-specific (35–70%)">Auto</button>
+                  <button type="button" class="seg-pill" data-filter-clean="40" title="40%+ Balanced">40%+</button>
+                  <button type="button" class="seg-pill" data-filter-clean="55" title="55%+ Clean">55%+</button>
+                  <button type="button" class="seg-pill" data-filter-clean="65" title="65%+ Very Clean">65%+</button>
+                  <button type="button" class="seg-pill" data-filter-clean="75" title="75%+ Exceptional">75%+</button>
+                </div>
+              </div>
+              <div class="seg-group">
+                <span class="seg-label">UNIVERSE</span>
+                <div class="seg-pills" data-filter-group="strict">
+                  <button type="button" class="seg-pill active" data-filter-strict="0">Flexible</button>
+                  <button type="button" class="seg-pill" data-filter-strict="1">Strict</button>
+                </div>
+              </div>
+            </div>
+            <div id="strategies-pattern-chips" class="strategies-pattern-chips" role="tablist" aria-label="Specific buy patterns"></div>
+          </div>
+          <div id="strategies-market-strip" class="strategies-market-strip" hidden></div>
+          <div id="strategies-board"><p class="signals-empty">Loading clean daily buy-side strategies…</p></div>
+        </section>
+
+        <section id="backtest" class="page-view" data-view-page="backtest" hidden>
+          <div class="page-heading backtest-heading">
+            <div><p class="kicker">HIT RATE &amp; SIGNAL LOG</p><h1>Signal History &amp; Backtest</h1></div>
+            <div class="backtest-controls">
+              <div class="breadth-mode" role="group" aria-label="Strategy segment">
+                <button type="button" class="active" data-backtest-mode="cash">Cash Signals</button>
+                <button type="button" data-backtest-mode="fno">FnO</button>
+              </div>
+              <label class="bt-date-pill"><span>FROM</span><input id="backtest-from-date" type="date" value="2026-12-01" /></label>
+              <button id="run-backtest" class="primary-button" type="button">Backtest to log</button>
+              <button id="snapshot-signals-now" class="outline-button" type="button">Snapshot today</button>
+              <button id="export-history-csv" class="outline-button" type="button">Export</button>
+              <button id="clear-signal-history" class="danger-button" type="button">Clear log</button>
+            </div>
+          </div>
+          <div id="backtest-summary-grid" class="backtest-grid"></div>
+          <section class="panel backtest-table-panel">
+            <div class="backtest-table-heading">
+              <div><p class="kicker">SIGNAL LOG · DAY CLOSE → TODAY CLOSE</p><h2>Strategy Hit Rates &amp; Daily Log</h2></div>
+              <div class="backtest-controls">
+                <label>STRATEGY FILTER<select id="history-strategy-filter"><option value="cash" selected>Cash · All 3 Strategies</option><option value="CASH_SWING_CONSOLIDATION">1. Swing — Base Breakout</option><option value="CASH_BTST_BREAKOUT">2. BTST — Strong Close</option><option value="CASH_EMA_PULLBACK">3. Pullback Buy — EMA Dip &amp; Retest</option><option value="fno">FnO · All (Combined + BTST)</option><option value="FNO_COMBINED">FnO · Combined Setup</option><option value="FNO_BTST">FnO · BTST Watch</option></select></label>
+              </div>
+            </div>
+            <div id="history-summary-grid" class="history-summary-grid"></div>
+            <div id="signal-history-table" class="backtest-table-wrap"><p class="signals-empty">No signals in log yet. Click Backtest to log (from 01/12/2026) or Snapshot today.</p></div>
+          </section>
+        </section>
+
+        <section id="cash" class="page-view" data-view-page="cash" hidden>
+          <div class="page-heading cash-heading"><div><p class="kicker">CASH</p><h1>Cash research.</h1></div><span id="cash-universe-count" class="count-pill">Loading…</span></div>
+          <section class="cash-discovery-grid">
+            <article class="cash-search-card panel"><div class="cash-search-heading"><div><p class="kicker">MARKET RESEARCH</p><h2>Search by theme or business</h2></div><span id="cash-result-count" class="helper-text">Enter a theme or stock</span></div><label class="search-box cash-search-box"><span aria-hidden="true">⌕</span><input id="cash-search" autocomplete="off" placeholder="Try drone, railways, defence, renewable…" /></label><div id="cash-theme-chips" class="cash-theme-chips" aria-label="Popular business themes"></div><div id="cash-results" class="cash-results" aria-live="polite"><div class="cash-empty"><strong>Discover a business chain</strong></div></div></article>
+            <article id="cash-analysis" class="cash-analysis panel" aria-live="polite"><div class="cash-analysis-heading"><div><p class="kicker">COMPANY SNAPSHOT</p><h2 id="cash-analysis-title">Select a Cash stock</h2></div><span id="cash-analysis-status" class="analysis-confidence">Classification</span></div><p id="cash-analysis-copy" class="cash-analysis-copy">Choose a stock to see a short description of its business focus from your classification file.</p><div id="cash-company-summary" class="cash-company-summary"></div><div id="cash-company-chart" class="cash-company-chart is-empty"><div class="cash-company-chart-heading"><span>PRICE HISTORY</span><small>Choose a stock to load its stored daily candles</small></div><div class="cash-company-chart-empty">No company selected</div></div><div id="cash-company-fields" class="cash-company-fields"></div></article>
+          </section>
+        </section>
+
+        <section id="fundamentals" class="page-view" data-view-page="fundamentals" hidden>
+          <div class="page-heading fundamentals-heading"><div><p class="kicker">CASH / FUNDAMENTALS</p><h1>Company fundamentals.</h1><p>On-demand financial statements and ownership data from Upstox. Data is cached locally for 15 minutes after loading.</p></div></div>
+          <section class="fundamentals-toolbar panel"><div class="fundamentals-autocomplete"><label class="search-box"><span aria-hidden="true">⌕</span><input id="fundamentals-symbol" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fundamentals-suggestions" autocomplete="off" spellcheck="false" placeholder="Search symbol or company, e.g. INTERARCH" /></label><div id="fundamentals-suggestions" class="fundamentals-suggestions" role="listbox" hidden></div></div><label>STATEMENT<select id="fundamentals-type"><option value="consolidated">Consolidated</option><option value="standalone">Standalone</option></select></label><label>PERIOD<select id="fundamentals-period"><option value="yearly">Annual</option><option value="quarterly">Quarterly income</option></select></label><button id="load-fundamentals" class="primary-button" type="button">Load company</button></section>
+          <p id="fundamentals-status" class="fundamentals-status">Enter a mapped Cash or F&O symbol to load company research.</p>
+          <div id="fundamentals-content" class="fundamentals-content"><div class="fundamentals-empty"><strong>Fundamentals on demand.</strong><p>Company profile, valuation ratios, financial trends, shareholding, corporate actions, and peers will appear here.</p></div></div>
+        </section>
+
+        <section id="news" class="page-view" data-view-page="news" hidden>
+          <div class="page-heading news-heading"><div><p class="kicker">MARKET / NEWS</p><h1>Instrument news.</h1><p>Seven-day headlines across your mapped Cash and F&O universe, fetched from Upstox in rate-safe 30-instrument batches.</p></div><button id="scan-news" class="primary-button" type="button">Fetch 7d news</button></div>
+          <div class="news-toolbar panel"><label class="search-box"><span aria-hidden="true">⌕</span><input id="news-search" autocomplete="off" placeholder="Filter by symbol, company, or headline" /></label><div><span id="news-progress">No News refresh started</span><small id="news-updated">Stored articles remain available while the next refresh runs.</small></div></div>
+          <section id="news-grid" class="news-grid" aria-live="polite"><p class="signals-empty">Fetch your seven-day instrument news to begin.</p></section>
+        </section>
+
+        <section id="data" class="page-view" data-view-page="data" hidden>
+          <div class="page-heading data-heading"><div><p class="kicker">MARKET / BREADTH &amp; INSTITUTIONAL FLOWS</p><h1>Theme Breadth &amp; FII / DII.</h1><p>Universe advancing/declining breadth across business themes and sectors paired with daily NSE cash-market FII &amp; DII flows.</p></div><button id="sync-fii-dii" class="primary-button" type="button">Sync data</button></div>
+          <section class="panel breadth-panel" aria-labelledby="breadth-title">
+            <div class="breadth-top">
+              <div><p class="kicker">BREADTH HEATMAP &amp; INSTITUTIONAL CONTEXT</p><h2 id="breadth-title">Theme &amp; sector rotation</h2></div>
+              <div class="breadth-controls">
+                <span id="breadth-regime" class="regime-pill">Loading institutional context…</span>
+                <div class="breadth-mode" role="group" aria-label="Breadth grouping">
+                  <button type="button" class="active" data-breadth-mode="themes">Business themes</button>
+                  <button type="button" data-breadth-mode="sectors">Sectors</button>
+                </div>
+              </div>
+            </div>
+            <div id="breadth-kpis" class="breadth-kpis"></div>
+            <div id="breadth-heatmap" class="breadth-heatmap"><p class="signals-empty">Loading theme and sector breadth…</p></div>
+          </section>
+          <section class="fii-dii-summary" aria-label="Latest institutional activity"><article><span>LATEST FII NET</span><strong id="fii-latest-net">—</strong><small id="fii-latest-date">NSE cash market</small></article><article><span>LATEST DII NET</span><strong id="dii-latest-net">—</strong><small id="dii-latest-date">NSE cash market</small></article><article><span>FII CUMULATIVE</span><strong id="fii-cumulative-net">—</strong><small>Since 1 Apr 2026</small></article><article><span>DII CUMULATIVE</span><strong id="dii-cumulative-net">—</strong><small>Since 1 Apr 2026</small></article></section>
+          <section class="fii-dii-chart-card panel"><div class="fii-dii-chart-heading"><div><p class="kicker">DAILY NET FLOWS</p><h2>Cash market participation</h2></div><div class="fii-dii-legend"><span><i class="fii-key"></i>FII</span><span><i class="dii-key"></i>DII</span><span><i class="negative-key"></i>Net sell</span></div></div><div id="fii-dii-chart" class="fii-dii-chart" aria-live="polite"></div></section>
+          <section class="fii-dii-latest panel"><div><p class="kicker">RECENT SESSIONS</p><h2>Daily cash-market flow</h2></div><div id="fii-dii-table" class="fii-dii-table"><p class="signals-empty">The initial history will appear here after syncing.</p></div></section>
+        </section>
+
+        <section id="settings" class="page-view" data-view-page="settings" hidden>
+          <div class="page-heading settings-heading"><div><p class="kicker">WORKSPACE</p><h1>Settings.</h1><p>Control how far back the Cash daily-history cache should reach. Existing sessions are retained and never downloaded twice.</p></div></div>
+          <section class="settings-card panel cash-history-card"><div class="settings-card-heading"><div><p class="kicker">CASH HISTORY</p><h2>Daily-cache start date</h2><p>Use this when you want more history for research. The collector only requests dates missing from local storage.</p></div><span id="cash-history-coverage" class="count-pill">Loading…</span></div><div class="settings-controls"><label>START DATE<input id="cash-history-start" type="date" /></label><button id="save-cash-history" class="outline-button" type="button">Save date</button><button id="backfill-cash-history" class="primary-button" type="button">Backfill missing history</button></div><section id="cash-history-progress" class="cash-history-progress" hidden aria-live="polite"><div class="cash-history-progress-top"><div><p id="cash-history-progress-eyebrow" class="kicker">PREPARING IMPORT</p><strong id="cash-history-progress-count">Checking local coverage…</strong></div><span id="cash-history-progress-range">—</span></div><div class="cash-history-meter" role="progressbar" aria-label="Cash history import progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="cash-history-progress-fill"></i></div><p id="cash-history-progress-detail">Only missing sessions will be requested.</p></section><div id="cash-history-status" class="settings-status">Reading local Cash history…</div></section>
+          <section class="settings-card panel auto-scan-card">
+            <div class="settings-card-heading"><div><p class="kicker">AUTOMATION / MARKET HOURS</p><h2>Auto-scan scheduler</h2><p>Automatically runs Cash and FnO scanners during NSE hours (Mon–Fri, 09:15–15:30 IST), snapshots EOD signals at 15:32 IST, and optionally syncs FII/DII data after close.</p></div><span id="auto-scan-badge" class="count-pill">Checking…</span></div>
+            <div class="auto-scan-toggles">
+              <label class="switch-row"><input id="auto-scan-enabled" type="checkbox" checked /><span>Enable market-hours auto-scan</span></label>
+              <label class="switch-row"><input id="auto-scan-fii" type="checkbox" checked /><span>Auto-sync FII/DII after 18:30 IST</span></label>
+              <label class="switch-row"><input id="auto-scan-alerts" type="checkbox" /><span>Browser alerts on 5/5 &amp; pinned signals</span></label>
+            </div>
+            <div class="auto-scan-grid">
+              <label>CASH SCAN INTERVAL<select id="auto-scan-cash-interval"><option value="0">Manual only (Off)</option><option value="5">Every 5 minutes</option><option value="10">Every 10 minutes</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every 60 minutes</option></select></label>
+              <label>F&amp;O SCAN INTERVAL<select id="auto-scan-fno-interval"><option value="0">Manual only (Off)</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every 60 minutes</option></select></label>
+              <div class="settings-controls" style="margin-top:0"><button id="save-auto-scan" class="primary-button" type="button">Save schedule</button></div>
+            </div>
+            <div id="auto-scan-status" class="settings-status">Loading scheduler state…</div>
+          </section>
+          <section class="settings-card panel stock-manage-card">
+            <div class="settings-card-heading"><div><p class="kicker">UNIVERSE MANAGEMENT</p><h2>Add or delete a stock</h2><p>Add a stock with all classification columns (searchable from existing unique values or enter new ones), or delete a stock and purge all of its stored data from SQLite.</p></div><span id="stock-manage-count" class="count-pill">UNIVERSE</span></div>
+            <form id="add-stock-form" class="stock-form" autocomplete="off">
+              <div class="stock-form-grid">
+                <label>SYMBOL<input id="stock-add-symbol" required placeholder="e.g. RELIANCE" /></label>
+                <label>STOCK NAME<input id="stock-add-name" required placeholder="e.g. Reliance Industries ltd" /></label>
+                <label>F&amp;O<select id="stock-add-segment"><option value="CASH">No (Cash only)</option><option value="FNO">Yes (F&amp;O)</option></select></label>
+                <div class="field-combo"><label>SECTOR<input id="stock-add-sector" data-field-input="sector" required placeholder="Search or enter sector" /></label><div class="field-suggestions" data-field-list="sector" hidden></div></div>
+                <div class="field-combo"><label>INDUSTRY<input id="stock-add-industry" data-field-input="industry" required placeholder="Search or enter industry" /></label><div class="field-suggestions" data-field-list="industry" hidden></div></div>
+                <div class="field-combo"><label>BASIC INDUSTRY<input id="stock-add-basic-industry" data-field-input="basicIndustry" placeholder="Search or enter basic industry" /></label><div class="field-suggestions" data-field-list="basicIndustry" hidden></div></div>
+                <div class="field-combo"><label>BUSINESS THEME<input id="stock-add-theme" data-field-input="businessTheme" placeholder="Search or enter theme" /></label><div class="field-suggestions" data-field-list="businessTheme" hidden></div></div>
+                <div class="field-combo"><label>BUSINESS SPECIALIZATION<input id="stock-add-specialization" data-field-input="businessSpecialization" placeholder="Search or enter specialization" /></label><div class="field-suggestions" data-field-list="businessSpecialization" hidden></div></div>
+                <div class="field-combo"><label>OWNERSHIP<input id="stock-add-ownership" data-field-input="ownership" placeholder="Search or enter ownership" /></label><div class="field-suggestions" data-field-list="ownership" hidden></div></div>
+              </div>
+              <div class="settings-controls"><button id="add-stock-submit" class="primary-button" type="submit">Add stock to database</button></div>
+              <div id="stock-add-status" class="settings-status">Search any classification field to pick from existing unique database values, or type a new one.</div>
+            </form>
+            <div class="stock-delete-section">
+              <div class="stock-delete-heading"><p class="kicker">DELETE STOCK &amp; ALL DATA</p><p>Removes the stock from the universe and deletes all of its quotes, 1m/daily candles, momentum levels, signals, and news from SQLite.</p></div>
+              <div class="stock-delete-row">
+                <div class="fundamentals-autocomplete">
+                  <label class="search-box"><span aria-hidden="true">⌕</span><input id="delete-stock-symbol" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="delete-stock-suggestions" autocomplete="off" spellcheck="false" placeholder="Search stock symbol or name to delete" /></label>
+                  <div id="delete-stock-suggestions" class="fundamentals-suggestions" role="listbox" hidden></div>
+                </div>
+                <button id="delete-stock-button" class="danger-button" type="button">Delete stock &amp; all data</button>
+              </div>
+              <div id="stock-delete-status" class="settings-status">Select a stock above to permanently remove it and all its stored market data.</div>
+            </div>
+          </section>
+          <section class="settings-card panel shutdown-card"><div class="settings-card-heading"><div><p class="kicker">LOCAL SERVICE</p><h2>Stop MarketScope</h2><p>Stops the local collector, active market-data requests, live feed, and the next scheduled Cash-history batch. Your saved data remains intact.</p></div><span class="count-pill">LOCAL ONLY</span></div><div class="settings-controls"><button id="shutdown-marketscope" class="danger-button" type="button">Stop all MarketScope tasks</button></div><div id="shutdown-status" class="settings-status">Use this before closing your computer or when you want to remove MarketScope from Activity Monitor.</div></section>
+        </section>
+        <footer><span>MarketScope local terminal · Shortcuts: / search · r refresh · Esc close</span><span>Orders disabled · No trade API connected</span></footer>
+      </main>
+    </div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="./app.js"></script>
+  </body>
+</html>

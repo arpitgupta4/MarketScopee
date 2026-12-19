@@ -1,0 +1,23 @@
+[Unit]
+Description=MarketScope F&O & Cash Trading Terminal
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/marketscope/backend
+Environment=NODE_ENV=production
+EnvironmentFile=-/opt/marketscope/backend/.env
+ExecStart=/usr/bin/env node --env-file-if-exists=.env src/server.mjs
+Restart=always
+RestartSec=5
+TimeoutStopSec=15
+LimitNOFILE=65535
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=marketscope
+
+[Install]
+WantedBy=multi-user.target
