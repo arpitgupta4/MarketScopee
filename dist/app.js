@@ -110,10 +110,17 @@ const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: '
 const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const viewNames = { overview: 'Overview', watchlist: 'Watchlist', analysis: 'Analysis', signals: 'FnO Signals', options: 'Option intelligence', 'cash-signals': 'Cash signals', intraday: 'Intraday Cash', strategies: 'Strategies', backtest: 'Hit-Rate & Log', cash: 'Cash equities', fundamentals: 'Fundamentals', news: 'News', data: 'Data', industry: 'Industry', settings: 'Settings' };
 
+const IS_DEMO_MODE = window.location.hostname.endsWith('.github.io') || new URLSearchParams(window.location.search).get('demo') === '1';
+let demoAdapterPromise = null;
 function toast(message) { const el = $('#toast'); el.textContent = message; el.classList.add('show'); clearTimeout(state.timer); state.timer = setTimeout(() => el.classList.remove('show'), 3200); }
-function api(path, options) {
+async function api(path, options) {
   const method = String(options?.method ?? 'GET').toUpperCase();
   if (method !== 'GET') invalidateClientCacheForMutation(path);
+  if (IS_DEMO_MODE) {
+    demoAdapterPromise ??= import('./demo.js');
+    const { handleDemoRequest } = await demoAdapterPromise;
+    return handleDemoRequest(path, options);
+  }
   return fetch(path, options).then(async (response) => { const body = await response.json(); if (!response.ok || body.status === 'error') throw new Error(body.errors?.[0]?.message ?? 'Request failed.'); return body.data; });
 }
 function isPrice(value) { return Number.isFinite(value); }
@@ -1576,6 +1583,7 @@ async function copySymbol(symbol, element) {
 }
 function upstoxChartUrl(symbol, exchangeToken) {
   if (exchangeToken) return `https://tv.upstox.com/trading-terminal/charts/${encodeURIComponent(`NSE_EQ|${exchangeToken}`)}?isFromPW3=true`;
+  if (IS_DEMO_MODE && symbol) return `https://www.tradingview.com/symbols/NSE-${encodeURIComponent(symbol)}/`;
   return symbol ? `/api/chart?symbol=${encodeURIComponent(symbol)}` : null;
 }
 function cardActionsHtml(symbol, exchangeToken = null, { allowAnalyze = true, allowChart = true } = {}) {
@@ -1903,7 +1911,7 @@ async function loadCashIntraday({ autoScanIfEmpty = false, force = false } = {})
   try {
     const data = await cachedApi('/api/cash/intraday', { ttlMs: 5_000, persist: true, force, onUpdate: apply });
     apply(data);
-    if (autoScanIfEmpty && (!data.rows?.length || (data.meta?.scannedAt && Date.now() - data.meta.scannedAt > 300_000))) {
+    if (!IS_DEMO_MODE && autoScanIfEmpty && (!data.rows?.length || (data.meta?.scannedAt && Date.now() - data.meta.scannedAt > 300_000))) {
       await scanCashIntraday({ silent: true });
     }
   } catch (error) {
@@ -2309,6 +2317,18 @@ function renderExportStatus(exportStatus) {
 }
 async function exportSignals(forcedScope = null, triggerBtn = null) {
   const scope = typeof forcedScope === 'string' && forcedScope ? forcedScope : activeExportScope();
+  if (IS_DEMO_MODE) {
+    if (scope === 'strategies') return exportStrategiesCsv();
+    if (scope === 'hitrate') return exportHistoryCsv();
+    if (scope === 'cash') {
+      const rows = (state.cashSignals ?? []).map((r) => [r.symbol, r.strategyKey, r.signal, r.rankScore ?? r.score, r.close, r.dailyChange, r.volumeRatio, r.fiveDayReturn, r.twentyDayReturn]);
+      if (!rows.length) { toast('No Cash signals in snapshot.'); return; }
+      return downloadCsvFile('demo-cash-signals.csv', ['Symbol', 'Strategy', 'Signal', 'Score', 'Close', '1D%', 'RVOL', '5D%', '20D%'], rows);
+    }
+    const fnoRows = (state.signals ?? []).slice(0, 220).map((r) => [r.symbol, r.signal, r.confidence, r.pcr, r.supportStrike, r.resistanceStrike, r.chartBias, r.optionBias]);
+    if (!fnoRows.length) { toast('No FnO signals in snapshot.'); return; }
+    return downloadCsvFile('demo-fno-signals.csv', ['Symbol', 'Signal', 'Confidence', 'PCR', 'Support', 'Resistance', 'Chart Bias', 'Option Bias'], fnoRows);
+  }
   const stale = state.exportStatus;
   const checkCash = (scope === 'all' || scope === 'cash') && stale?.cashStale;
   const checkFno = (scope === 'all' || scope === 'fno') && stale?.fnoStale;
@@ -2376,7 +2396,7 @@ async function loadDashboard() {
     state.stockQuotes = stocks.map((quote) => ({ ...quote, isIndex: false }));
     state.quotes = [...state.indexQuotes, ...state.stockQuotes];
     $('#stat-quotes').textContent = state.quotes.filter((quote) => isPrice(quote.lastPrice)).length;
-    $('#last-sync').textContent = `Local sync ${formatTime(Math.max(...state.quotes.map((quote) => quote.receivedAt ?? 0)))}`;
+    $('#last-sync').textContent = IS_DEMO_MODE ? `Portfolio Demo · Snapshot ${health.snapshotDate ?? ''}`.trim() : `Local sync ${formatTime(Math.max(...state.quotes.map((quote) => quote.receivedAt ?? 0)))}`;
     setFeed(health.liveFeed, health.counts);
     renderExportStatus(health.exportStatus);
     if (health.autoScan) state.autoScan = health.autoScan;
@@ -2934,4 +2954,4 @@ $('#strategies-board').addEventListener('keydown', (event) => {
   copySymbol(event.target.dataset.copySymbol, event.target);
 });
 let intradayTickCounter = 0;
-renderOptionChainHeaders(); openView(location.hash.slice(1), { updateHash: false }); loadDashboard(); loadPinnedWatchlist(); loadAlerts({ notify: false }); loadOverviewIndexes(); loadSignals(); loadCashSignals(); const dashboardRefreshTimer = setInterval(loadDashboard, 5_000); const workspaceRefreshTimer = setInterval(() => { if (state.activeView === 'overview') loadOverviewIndexes(); if (state.activeView === 'signals') loadSignals(); if (state.activeView === 'cash-signals') loadCashSignals(); if (state.activeView === 'intraday' && state.intradayAutoRefresh && (++intradayTickCounter % 60 === 0)) scanCashIntraday({ silent: true }); if (state.activeView === 'backtest') loadSignalHistory(); if (state.activeView === 'news') loadNews(); if (state.activeView === 'data') { loadFiiDii(); loadBreadthHeatmap(); } if (state.activeView === 'settings') { loadCashHistorySettings(); loadAutoScanSettings(); } }, 5_000);
+renderOptionChainHeaders(); openView(location.hash.slice(1), { updateHash: false }); loadDashboard(); loadPinnedWatchlist(); loadAlerts({ notify: false }); loadOverviewIndexes(); loadSignals(); loadCashSignals(); const dashboardRefreshTimer = IS_DEMO_MODE ? null : setInterval(loadDashboard, 5_000); const workspaceRefreshTimer = IS_DEMO_MODE ? null : setInterval(() => { if (state.activeView === 'overview') loadOverviewIndexes(); if (state.activeView === 'signals') loadSignals(); if (state.activeView === 'cash-signals') loadCashSignals(); if (state.activeView === 'intraday' && state.intradayAutoRefresh && (++intradayTickCounter % 60 === 0)) scanCashIntraday({ silent: true }); if (state.activeView === 'backtest') loadSignalHistory(); if (state.activeView === 'news') loadNews(); if (state.activeView === 'data') { loadFiiDii(); loadBreadthHeatmap(); } if (state.activeView === 'settings') { loadCashHistorySettings(); loadAutoScanSettings(); } }, 5_000);

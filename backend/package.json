@@ -8,6 +8,7 @@
   },
   "scripts": {
     "import:allowlist": "node scripts/import-allowlist.mjs",
+    "demo:export": "node scripts/export-demo-snapshot.mjs",
     "start": "node --env-file-if-exists=.env src/server.mjs",
     "test": "node --test"
   },

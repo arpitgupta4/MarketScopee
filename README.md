@@ -1,5 +1,7 @@
 # MarketScope
 
+> **Live Portfolio Demo (GitHub Pages):** **[https://arpitgupta4.github.io/MarketScopee/](https://arpitgupta4.github.io/MarketScopee/)** *(uses sanitized read-only historical/snapshot data — zero live credentials)*
+
 Private Indian equities (NSE Cash & F&O) market-data terminal, quantitative strategy scanner, and local backtesting workstation powered by Node.js (`>= 22.13`), built-in SQLite, vanilla JS/HTML/CSS (`dist/`), and read-only Upstox APIs.
 
 > **Security notice:** All broker tokens stay strictly server-side in `backend/.env`. Live credentials, personal databases (`data/*.sqlite*`), and logs are excluded via `.gitignore` and are never included in this repository or sent to browser code.
@@ -246,6 +248,14 @@ node --test backend/test/*.test.mjs
 node --check dist/app.js
 node docs/map.mjs --check
 ```
+
+For GitHub Pages static resume demo (`https://arpitgupta4.github.io/MarketScopee/` via `.github/workflows/pages.yml` deploying `dist/`):
+
+```bash
+cd backend && npm run demo:export
+```
+
+This exports sanitized read-only snapshots from local SQLite into `dist/demo/` (with zero Upstox tokens or database files). Preview demo mode locally at `http://127.0.0.1:8787/?demo=1`.
 
 For Oracle Cloud / Ubuntu `systemd` deployment (`deploy.sh`, `deploy/bootstrap-oracle.sh`, `deploy/marketscope.service`):
 
