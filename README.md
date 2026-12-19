@@ -9,9 +9,9 @@ Private Indian equities (NSE Cash & F&O) market-data terminal, quantitative stra
 ## Dashboard Sections (Point-to-Point)
 
 1. **Overview (`#overview`)**
-   - Tracks **Nifty 50**, **Bank Nifty**, and **Sensex** live prices alongside interactive 1m / 5m / 15m intraday index charts.
-   - Resolves nearest active option expiry and computes S1/S2 support walls, R1/R2 resistance walls, PCR, and intraday index signals.
-   - Falls back cleanly to the latest stored 6-day historical bars outside live market hours.
+   - Tracks **Nifty 50**, **Bank Nifty**, **Sensex**, and **India VIX** (`NSE_INDEX|India VIX`) live prices alongside interactive 1m / 5m / 15m intraday index charts.
+   - Displays **multi-horizon Nifty 50 1σ expected ranges** computed from **Today 1D (`VIX / √252`)**, **Expiry `0.85 × ATM Straddle`**, **DTE-scaled Put/Call Skew IV**, and **Weekly (`VIX / √52`)**.
+   - Resolves nearest active option expiry and computes S1/S2 support walls, R1/R2 resistance walls, PCR, and intraday index signals; falls back cleanly to stored 6-day historical bars outside live hours.
 
 2. **Watchlist (`#watchlist`)**
    - Joins up to 2,000 allowlisted NSE stocks with live LTPC/close quotes and active Cash/FnO signal badges.
@@ -57,14 +57,15 @@ Private Indian equities (NSE Cash & F&O) market-data terminal, quantitative stra
 12. **News (`#news`)**
     - Fetches 7-day headlines across mapped NSE equities in rate-safe 30-key batches, searchable by symbol, company, or headline, and feeds the Intraday News Catalyst score.
 
-13. **Data (`#data`)**
-    - **Market Breadth Heatmap:** Advancing/declining heatmap split across Business Themes and Sectors (clickable to drill into Cash Research or Analysis).
+13. **Data (`#data` & `#industry/<Name>`)**
+    - **Industry, Theme & Sector Breadth:** Cash-Signals-style cards displaying advancing/declining counts, `1D AVG`, `5D AVG`, green breadth %, and clickable top movers. Clicking any group opens its standalone **`#industry/<Name>`** stock-cards view with left/right swipe (touch, trackpad, arrow keys, Prev/Next).
     - **FII / DII Activity:** Daily NSE institutional buy/sell/net cash flows (in ₹ Cr) with automatic incremental backfill from fiscal year start.
 
-14. **Settings (`#settings`)**
+14. **Settings (`#settings`) & Fast Caching**
     - Configure Cash daily-history backfill start date and trigger incremental downloads (skips already-covered dates).
     - Configure **Auto-Scan Scheduler** (NSE Mon–Fri `09:15–15:30 IST`, EOD `15:32 IST` snapshot, optional post-close FII/DII sync, browser alerts).
     - Add or delete stocks from SQLite (`symbol`, sector/industry metadata) or stop all background tasks safely.
+    - All sections use a two-tier cache: server-side in-memory `sectionCache`/`historyCache` (single-flight deduplication + mutation invalidation) paired with browser RAM + `sessionStorage` Stale-While-Revalidate caching for instant section switching.
 
 ---
 

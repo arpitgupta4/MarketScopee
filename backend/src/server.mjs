@@ -11,8 +11,8 @@ import { createCashSignalScanner, istSessionFraction } from './cash-signal-scann
 import { createFiiDiiScanner } from './fii-dii-scanner.mjs';
 import { createNewsScanner } from './news-scanner.mjs';
 import { normalizeHistoricalCandles, validateHistoryRequest } from './history.mjs';
-import { PINNED_INDEXES, pinnedIndexForSymbol } from './market-instruments.mjs';
-import { analyzeIndexIntraday } from './index-overview.mjs';
+import { INDIA_VIX_INDEX, PINNED_INDEXES, pinnedIndexForSymbol } from './market-instruments.mjs';
+import { analyzeIndexIntraday, computeNiftyVixRange } from './index-overview.mjs';
 import { createSignalScanner } from './signal-scanner.mjs';
 import { createOptionResponseCache, validateExpiry } from './options.mjs';
 import { openStore } from './storage.mjs';
@@ -31,10 +31,55 @@ const listenHost = process.env.HOST || '127.0.0.1';
 const authConfig = basicAuthConfigFromEnv(process.env);
 const store = openStore(databasePath);
 const upstox = new UpstoxClient({ analyticsToken: process.env.UPSTOX_ANALYTICS_TOKEN });
-const liveFnoFeed = createLiveFnoFeed({ analyticsToken: process.env.UPSTOX_ANALYTICS_TOKEN, store, staticInstrumentKeys: PINNED_INDEXES.map(({ instrumentKey }) => instrumentKey) });
+const liveFnoFeed = createLiveFnoFeed({ analyticsToken: process.env.UPSTOX_ANALYTICS_TOKEN, store, staticInstrumentKeys: [...PINNED_INDEXES.map(({ instrumentKey }) => instrumentKey), INDIA_VIX_INDEX.instrumentKey] });
 const optionCache = createOptionResponseCache();
 const historyCache = createOptionResponseCache();
 const fundamentalsCache = createOptionResponseCache();
+const sectionCache = createOptionResponseCache({ maxEntries: 500 });
+
+function invalidateSectionCaches(scope = 'all') {
+  const clearQuotes = () => {
+    for (const prefix of ['watchlist', 'market-breadth', 'fno-', 'cash-', 'analysis:']) {
+      sectionCache.invalidateMatching(prefix);
+    }
+    historyCache.invalidateMatching('overview:');
+  };
+  if (scope === 'quotes') return clearQuotes();
+  if (scope === 'fno') {
+    for (const prefix of ['fno-', 'watchlist', 'analysis:', 'signal-history:']) sectionCache.invalidateMatching(prefix);
+    historyCache.invalidateMatching('signal-history:');
+    historyCache.invalidateMatching('backtest:');
+    return;
+  }
+  if (scope === 'cash') {
+    for (const prefix of ['cash-', 'watchlist', 'market-breadth', 'analysis:', 'signal-history:']) sectionCache.invalidateMatching(prefix);
+    historyCache.invalidateMatching('signal-history:');
+    historyCache.invalidateMatching('backtest:');
+    historyCache.invalidateMatching('daily-strategies:');
+    return;
+  }
+  if (scope === 'intraday') return sectionCache.invalidateMatching('cash-intraday');
+  if (scope === 'news') return sectionCache.invalidateMatching('news:');
+  if (scope === 'fii-dii') {
+    sectionCache.invalidateMatching('fii-dii:');
+    sectionCache.invalidateMatching('market-breadth');
+    return;
+  }
+  if (scope === 'universe') {
+    for (const prefix of ['cash-', 'watchlist', 'market-breadth', 'analysis:', 'news:', 'stock-fields']) sectionCache.invalidateMatching(prefix);
+    return;
+  }
+  if (scope === 'pins') {
+    sectionCache.invalidateMatching('watchlist');
+    return;
+  }
+  for (const prefix of ['watchlist', 'market-breadth', 'fno-', 'cash-', 'analysis:', 'news:', 'fii-dii:', 'signal-history:', 'stock-fields']) {
+    sectionCache.invalidateMatching(prefix);
+  }
+  historyCache.invalidateMatching('signal-history:');
+  historyCache.invalidateMatching('backtest:');
+  historyCache.invalidateMatching('daily-strategies:');
+}
 
 async function optionChainSnapshot(underlying, expiry) {
   const cacheKey = `chain:${underlying.instrument_key}:${expiry}`;
@@ -81,8 +126,9 @@ async function indexOverviewSnapshot(intervalInput = '5', expiryInput = 'auto') 
   const overviewIndexes = PINNED_INDEXES.filter((item) => item.symbol === 'NIFTY50' || item.symbol === 'BANKNIFTY');
   return historyCache.get(`overview:${interval}:${expiryInput}`, 4_000, async () => {
     let ltpByKey = new Map();
+    const ltpKeys = [...overviewIndexes.map((item) => item.instrumentKey), INDIA_VIX_INDEX.instrumentKey];
     try {
-      const ltpPayload = await upstox.getLtp(overviewIndexes.map((item) => item.instrumentKey));
+      const ltpPayload = await upstox.getLtp(ltpKeys);
       for (const [responseKey, quote] of Object.entries(ltpPayload ?? {})) {
         const key = quote?.instrument_token ?? String(responseKey).replace(':', '|');
         ltpByKey.set(key, { lastPrice: quote.last_price, closePrice: quote.cp, receivedAt: Date.now() });
@@ -99,7 +145,7 @@ async function indexOverviewSnapshot(intervalInput = '5', expiryInput = 'auto') 
       }
     } catch { /* fallback to store quotes */ }
 
-    const storedQuotes = store.latestQuotesByInstrumentKeys(overviewIndexes.map((item) => item.instrumentKey));
+    const storedQuotes = store.latestQuotesByInstrumentKeys(ltpKeys);
     const items = await Promise.all(overviewIndexes.map(async (instrument, indexPos) => {
       const quote = ltpByKey.get(instrument.instrumentKey) ?? storedQuotes[indexPos] ?? null;
       const resolvedExpiry = await resolveNearestIndexExpiry(instrument.instrumentKey, expiryInput);
@@ -113,7 +159,46 @@ async function indexOverviewSnapshot(intervalInput = '5', expiryInput = 'auto') 
         sessionMode
       };
     }));
-    return { interval, expiry: expiryInput, fetchedAt: Date.now(), indexes: items };
+
+    let vixQuote = ltpByKey.get(INDIA_VIX_INDEX.instrumentKey)
+      ?? [...ltpByKey.entries()].find(([k]) => k.toLowerCase() === INDIA_VIX_INDEX.instrumentKey.toLowerCase())?.[1]
+      ?? storedQuotes[overviewIndexes.length]
+      ?? null;
+    if (vixQuote?.lastPrice == null) {
+      const vixSession = await indexSessionCandles(INDIA_VIX_INDEX.instrumentKey, interval).catch(() => null);
+      const latestCandle = vixSession?.candles?.at(-1);
+      if (latestCandle?.close != null) {
+        const prevCandle = vixSession.candles.length > 1 ? vixSession.candles[0] : null;
+        vixQuote = { lastPrice: latestCandle.close, closePrice: prevCandle?.open ?? null, receivedAt: Date.now() };
+      } else {
+        let dailyVix = store.dailyCandles(INDIA_VIX_INDEX.instrumentKey, 2);
+        if (!dailyVix.length) {
+          const today = new Date().toISOString().slice(0, 10);
+          const weekAgo = new Date(Date.now() - 10 * 86_400_000).toISOString().slice(0, 10);
+          const histReq = validateHistoryRequest({ unit: 'days', interval: '1', from: weekAgo, to: today });
+          const histPayload = await historyCache.get(
+            `vix-daily:${histReq.to}:${histReq.from}`,
+            300_000,
+            () => upstox.getHistoricalCandles({ instrumentKey: INDIA_VIX_INDEX.instrumentKey, ...histReq })
+          ).catch(() => null);
+          dailyVix = normalizeHistoricalCandles(histPayload?.candles ?? []);
+        }
+        const latestDaily = dailyVix.at(-1);
+        if (latestDaily?.close != null) {
+          vixQuote = { lastPrice: latestDaily.close, closePrice: dailyVix.length > 1 ? dailyVix.at(-2).close : null, receivedAt: Date.now() };
+        }
+      }
+    }
+    const niftyItem = items.find((item) => item.instrument?.symbol === 'NIFTY50');
+    const indiaVix = computeNiftyVixRange({
+      niftyPrice: niftyItem?.quote?.lastPrice,
+      vixValue: vixQuote?.lastPrice,
+      vixPrevClose: vixQuote?.closePrice,
+      vixReceivedAt: vixQuote?.receivedAt,
+      optionMetrics: niftyItem?.optionMetrics ?? null,
+      expiry: niftyItem?.expiry ?? null
+    });
+    return { interval, expiry: expiryInput, fetchedAt: Date.now(), indexes: items, indiaVix };
   });
 }
 
@@ -464,8 +549,7 @@ const signalScanner = createSignalScanner({
   onComplete: () => {
     store.snapshotCurrentSignals('fno');
     collectScanAlerts('fno');
-    historyCache.invalidateMatching('signal-history:');
-    historyCache.invalidateMatching('backtest:');
+    invalidateSectionCaches('fno');
   }
 });
 const cashSignalScanner = createCashSignalScanner({
@@ -475,12 +559,13 @@ const cashSignalScanner = createCashSignalScanner({
   onHistoryBatch: () => {
     historyCache.invalidateMatching('backtest:');
     historyCache.invalidateMatching('signal-history:');
+    invalidateSectionCaches('cash');
     if (process.env.UPSTOX_ANALYTICS_TOKEN) cashSignalScanner.start('scan');
   },
   onScanComplete: ({ scannedAt }) => {
     store.snapshotCurrentSignals('cash', { nowMs: scannedAt });
     collectScanAlerts('cash');
-    historyCache.invalidateMatching('signal-history:');
+    invalidateSectionCaches('cash');
   }
 });
 const newsScanner = createNewsScanner({ store, upstox });
@@ -816,7 +901,7 @@ async function stockAnalysisSnapshot(symbol, expiry = 'current_month', statement
 
 function fnoQuoteInstrumentKeys() {
   const instruments = store.listMapped('FNO', 500);
-  return [...new Set([...PINNED_INDEXES.map(({ instrumentKey }) => instrumentKey), ...instruments.map((instrument) => instrument.instrument_key)])];
+  return [...new Set([...PINNED_INDEXES.map(({ instrumentKey }) => instrumentKey), INDIA_VIX_INDEX.instrumentKey, ...instruments.map((instrument) => instrument.instrument_key)])];
 }
 
 async function refreshFnoQuotes(instrumentKeys = fnoQuoteInstrumentKeys()) {
@@ -834,6 +919,7 @@ async function refreshFnoQuotes(instrumentKeys = fnoQuoteInstrumentKeys()) {
       receivedAt
     });
   }
+  invalidateSectionCaches('quotes');
   return {
     requested: instrumentKeys.length,
     received: Object.keys(payload).length,
@@ -856,6 +942,7 @@ async function refreshWatchlistQuotes(excludedInstrumentKeys = new Set()) {
       receivedAt
     });
   }
+  invalidateSectionCaches('quotes');
   return { requested: instruments.length, received: Object.keys(payload).length, receivedAt };
 }
 
@@ -1268,6 +1355,7 @@ async function runCashIntradayScan() {
       timeframe: '15m ORB · 5m'
     };
     store.saveSetting('cash_intraday_meta', JSON.stringify(meta));
+    invalidateSectionCaches('intraday');
     return { rows: store.latestCashIntraday(25), meta };
   })().finally(() => {
     intradayScanInFlight = null;
@@ -1314,20 +1402,25 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === 'GET' && url.pathname === '/api/fno/feed-status') return json(response, 200, { status: 'success', data: liveFnoFeed.status() });
     if (request.method === 'GET' && url.pathname === '/api/cash/summary') {
-      const counts = store.counts();
-      const cash = counts.find((row) => row.segment === 'CASH') ?? { total: 0, mapped: 0 };
-      const fno = counts.find((row) => row.segment === 'FNO') ?? { total: 0, mapped: 0 };
-      return json(response, 200, { status: 'success', data: { total: cash.total + fno.total, mapped: cash.mapped + fno.mapped, cashTotal: cash.total, fnoTotal: fno.total, themes: store.cashThemes(12) } });
+      const data = await sectionCache.get('cash-summary', 30_000, () => {
+        const counts = store.counts();
+        const cash = counts.find((row) => row.segment === 'CASH') ?? { total: 0, mapped: 0 };
+        const fno = counts.find((row) => row.segment === 'FNO') ?? { total: 0, mapped: 0 };
+        return { total: cash.total + fno.total, mapped: cash.mapped + fno.mapped, cashTotal: cash.total, fnoTotal: fno.total, themes: store.cashThemes(12) };
+      });
+      return json(response, 200, { status: 'success', data });
     }
     if (request.method === 'GET' && url.pathname === '/api/cash/search') {
       const query = url.searchParams.get('q') ?? '';
       const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? 30), 1), 60);
-      return json(response, 200, { status: 'success', data: { query, results: store.searchCash(query, limit) } });
+      const data = await sectionCache.get(`cash-search:${query}:${limit}`, 60_000, () => ({ query, results: store.searchCash(query, limit) }));
+      return json(response, 200, { status: 'success', data });
     }
     if (request.method === 'GET' && url.pathname === '/api/cash/symbols') {
       const query = url.searchParams.get('q') ?? '';
       const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? 10), 1), 15);
-      return json(response, 200, { status: 'success', data: store.searchCashSymbols(query, limit) });
+      const data = await sectionCache.get(`cash-symbols:${query}:${limit}`, 60_000, () => store.searchCashSymbols(query, limit));
+      return json(response, 200, { status: 'success', data });
     }
     if (request.method === 'GET' && url.pathname === '/api/cash/history') {
       const symbol = String(url.searchParams.get('symbol') ?? '').trim().toUpperCase();
@@ -1347,13 +1440,17 @@ const server = createServer(async (request, response) => {
       } });
     }
     if (request.method === 'GET' && url.pathname === '/api/cash/btst') {
-      return json(response, 200, { status: 'success', data: await cashBtstSnapshot(url.searchParams.get('symbol')) });
+      const symbolParam = String(url.searchParams.get('symbol') ?? '').trim().toUpperCase();
+      const data = await sectionCache.get(`cash-btst:${symbolParam}`, 15_000, () => cashBtstSnapshot(symbolParam));
+      return json(response, 200, { status: 'success', data });
     }
     if (request.method === 'GET' && url.pathname === '/api/cash/intraday') {
-      return json(response, 200, {
-        status: 'success',
-        data: { rows: store.latestCashIntraday(25), meta: readIntradayMeta(), scanning: Boolean(intradayScanInFlight) }
-      });
+      const data = await sectionCache.get('cash-intraday', 5_000, () => ({
+        rows: store.latestCashIntraday(25),
+        meta: readIntradayMeta(),
+        scanning: Boolean(intradayScanInFlight)
+      }));
+      return json(response, 200, { status: 'success', data });
     }
     if (request.method === 'POST' && url.pathname === '/api/cash/intraday/scan') {
       const result = await runCashIntradayScan();
@@ -1407,37 +1504,46 @@ const server = createServer(async (request, response) => {
       return json(response, 200, { status: 'success', data: await fundamentalsSnapshot(url.searchParams.get('symbol'), url.searchParams.get('type'), url.searchParams.get('period')) });
     }
     if (request.method === 'GET' && url.pathname === '/api/analysis') {
-      return json(response, 200, {
-        status: 'success',
-        data: await stockAnalysisSnapshot(
-          url.searchParams.get('symbol'),
-          url.searchParams.get('expiry') ?? 'current_month',
-          url.searchParams.get('type') ?? 'consolidated',
-          url.searchParams.get('period') ?? 'yearly'
-        )
-      });
+      const sym = String(url.searchParams.get('symbol') ?? '').trim().toUpperCase();
+      const expiry = url.searchParams.get('expiry') ?? 'current_month';
+      const type = url.searchParams.get('type') ?? 'consolidated';
+      const period = url.searchParams.get('period') ?? 'yearly';
+      const data = await sectionCache.get(
+        `analysis:${sym}:${expiry}:${type}:${period}`,
+        15_000,
+        () => stockAnalysisSnapshot(sym, expiry, type, period)
+      );
+      return json(response, 200, { status: 'success', data });
     }
     if (request.method === 'GET' && url.pathname === '/api/news') {
       const query = url.searchParams.get('q') ?? '';
       const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? 100), 1), 250);
-      return json(response, 200, { status: 'success', data: store.latestNews(query, limit) });
+      const data = await sectionCache.get(`news:${query}:${limit}`, 15_000, () => store.latestNews(query, limit));
+      return json(response, 200, { status: 'success', data });
     }
     if (request.method === 'GET' && url.pathname === '/api/news/status') return json(response, 200, { status: 'success', data: newsScanner.status() });
-    if (request.method === 'POST' && url.pathname === '/api/news/scan') return json(response, 202, { status: 'success', data: newsScanner.start() });
+    if (request.method === 'POST' && url.pathname === '/api/news/scan') {
+      invalidateSectionCaches('news');
+      return json(response, 202, { status: 'success', data: newsScanner.start() });
+    }
     if (request.method === 'GET' && url.pathname === '/api/data/fii-dii') {
       const from = url.searchParams.get('from') || currentFiscalStart();
-      return json(response, 200, { status: 'success', data: { from, series: store.fiiDiiActivity(from) } });
+      const data = await sectionCache.get(`fii-dii:${from}`, 30_000, () => ({ from, series: store.fiiDiiActivity(from) }));
+      return json(response, 200, { status: 'success', data });
     }
     if (request.method === 'GET' && url.pathname === '/api/data/breadth') {
       const from = currentFiscalStart();
-      const data = await historyCache.get('market-breadth', 10_000, () => computeMarketBreadth({
+      const data = await sectionCache.get('market-breadth', 30_000, () => computeMarketBreadth({
         stocks: store.listBreadthUniverse(),
         fiiDii: store.fiiDiiActivity(from)
       }));
       return json(response, 200, { status: 'success', data });
     }
     if (request.method === 'GET' && url.pathname === '/api/data/fii-dii/status') return json(response, 200, { status: 'success', data: fiiDiiScanner.status() });
-    if (request.method === 'POST' && url.pathname === '/api/data/fii-dii/sync') return json(response, 202, { status: 'success', data: fiiDiiScanner.start() });
+    if (request.method === 'POST' && url.pathname === '/api/data/fii-dii/sync') {
+      invalidateSectionCaches('fii-dii');
+      return json(response, 202, { status: 'success', data: fiiDiiScanner.start() });
+    }
     if (request.method === 'GET' && url.pathname === '/api/signals/history') {
       const strategy = url.searchParams.get('strategy') ?? 'all';
       const perDay = Math.min(Math.max(Number(url.searchParams.get('perDay') ?? 20), 5), 250);
@@ -1445,7 +1551,7 @@ const server = createServer(async (request, response) => {
       const expandParam = url.searchParams.get('expandDates') ?? '';
       const expandDates = expandParam.split(',').map((item) => item.trim()).filter((item) => /^\d{4}-\d{2}-\d{2}$/.test(item));
       const cacheKey = `signal-history:${strategy}:${perDay}:${maxDays}:${expandDates.sort().join('|')}`;
-      const data = await historyCache.get(cacheKey, 5_000, () => buildGroupedSignalHistory({ strategy, perDay, expandDates, maxDays }));
+      const data = await historyCache.get(cacheKey, 15_000, () => buildGroupedSignalHistory({ strategy, perDay, expandDates, maxDays }));
       return json(response, 200, { status: 'success', data });
     }
     if (request.method === 'POST' && url.pathname === '/api/signals/history/snapshot') {
@@ -1538,7 +1644,9 @@ const server = createServer(async (request, response) => {
       return json(response, 200, { status: 'success', data: autoScheduler.updateConfig(body ?? {}) });
     }
     if (request.method === 'GET' && url.pathname === '/api/cash/signals') {
-      return json(response, 200, { status: 'success', data: store.latestCashSignals(Math.min(Math.max(Number(url.searchParams.get('limit') ?? 40), 1), 100)) });
+      const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? 40), 1), 100);
+      const data = await sectionCache.get(`cash-signals:${limit}`, 5_000, () => store.latestCashSignals(limit));
+      return json(response, 200, { status: 'success', data });
     }
     if (request.method === 'GET' && url.pathname === '/api/settings/cash-history') return json(response, 200, { status: 'success', data: cashHistorySettings() });
     if (request.method === 'PUT' && url.pathname === '/api/settings/cash-history') {
@@ -1547,7 +1655,8 @@ const server = createServer(async (request, response) => {
       return json(response, 200, { status: 'success', data: cashHistorySettings() });
     }
     if (request.method === 'GET' && url.pathname === '/api/settings/stock-fields') {
-      return json(response, 200, { status: 'success', data: store.uniqueClassificationFields() });
+      const data = await sectionCache.get('stock-fields', 120_000, () => store.uniqueClassificationFields());
+      return json(response, 200, { status: 'success', data });
     }
     if (request.method === 'POST' && url.pathname === '/api/settings/stocks') {
       const body = await readJson(request);
@@ -1571,6 +1680,7 @@ const server = createServer(async (request, response) => {
           mappingError = error.message;
         }
       }
+      invalidateSectionCaches('universe');
       return json(response, 201, {
         status: 'success',
         data: {
@@ -1591,6 +1701,7 @@ const server = createServer(async (request, response) => {
         const isin = result.instrumentKey.split('|').at(-1);
         if (isin) fundamentalsCache.invalidateMatching(isin);
       }
+      invalidateSectionCaches('universe');
       return json(response, 200, {
         status: 'success',
         data: { ...result, fields: store.uniqueClassificationFields(), counts: store.counts() }
@@ -1598,8 +1709,15 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === 'POST' && url.pathname === '/api/cash/history/backfill') return json(response, 202, { status: 'success', data: cashSignalScanner.start('history') });
     if (request.method === 'GET' && url.pathname === '/api/cash/signals/status') return json(response, 200, { status: 'success', data: cashSignalScanner.status() });
-    if (request.method === 'POST' && url.pathname === '/api/cash/signals/scan') return json(response, 202, { status: 'success', data: cashSignalScanner.start() });
-    if (request.method === 'GET' && url.pathname === '/api/signals') return json(response, 200, { status: 'success', data: store.latestSignals(Math.min(Math.max(Number(url.searchParams.get('limit') ?? 24), 1), 220)) });
+    if (request.method === 'POST' && url.pathname === '/api/cash/signals/scan') {
+      invalidateSectionCaches('cash');
+      return json(response, 202, { status: 'success', data: cashSignalScanner.start() });
+    }
+    if (request.method === 'GET' && url.pathname === '/api/signals') {
+      const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? 24), 1), 220);
+      const data = await sectionCache.get(`fno-signals:${limit}`, 5_000, () => store.latestSignals(limit));
+      return json(response, 200, { status: 'success', data });
+    }
     if (request.method === 'GET' && url.pathname === '/api/signals/export') {
       const rawScope = String(url.searchParams.get('scope') ?? 'all').toLowerCase();
       const scope = ['hitrate', 'cash', 'fno', 'strategies', 'all'].includes(rawScope) ? rawScope : 'all';
@@ -1625,16 +1743,26 @@ const server = createServer(async (request, response) => {
       });
       return response.end(workbook);
     }
-    if (request.method === 'GET' && url.pathname === '/api/btst') return json(response, 200, { status: 'success', data: store.latestBtst(Math.min(Math.max(Number(url.searchParams.get('limit') ?? 24), 1), 40)) });
+    if (request.method === 'GET' && url.pathname === '/api/btst') {
+      const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? 24), 1), 40);
+      const data = await sectionCache.get(`fno-btst:${limit}`, 5_000, () => store.latestBtst(limit));
+      return json(response, 200, { status: 'success', data });
+    }
     if (request.method === 'GET' && url.pathname === '/api/signals/status') return json(response, 200, { status: 'success', data: signalScanner.status() });
-    if (request.method === 'POST' && url.pathname === '/api/signals/scan') return json(response, 202, { status: 'success', data: signalScanner.start() });
+    if (request.method === 'POST' && url.pathname === '/api/signals/scan') {
+      invalidateSectionCaches('fno');
+      return json(response, 202, { status: 'success', data: signalScanner.start() });
+    }
     if (request.method === 'GET' && url.pathname === '/api/fno/instruments') {
       return json(response, 200, { status: 'success', data: store.listMapped('FNO', 500) });
     }
     if (request.method === 'GET' && url.pathname === '/api/fno/quotes') {
       return json(response, 200, { status: 'success', data: store.latestQuotes('FNO', 500) });
     }
-    if (request.method === 'GET' && url.pathname === '/api/watchlist') return json(response, 200, { status: 'success', data: store.watchlist(2_000) });
+    if (request.method === 'GET' && url.pathname === '/api/watchlist') {
+      const data = await sectionCache.get('watchlist:2000', 8_000, () => store.watchlist(2_000));
+      return json(response, 200, { status: 'success', data });
+    }
     if (request.method === 'POST' && url.pathname === '/api/watchlist/refresh') return json(response, 200, { status: 'success', data: await refreshMarketData() });
     if (request.method === 'GET' && url.pathname === '/api/watchlist/pins') {
       const items = store.listPinnedWatchlist();
@@ -1642,10 +1770,14 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === 'POST' && url.pathname === '/api/watchlist/pins') {
       const { symbol, note } = await readJson(request);
-      return json(response, 200, { status: 'success', data: store.pinSymbol(symbol, note) });
+      const data = store.pinSymbol(symbol, note);
+      invalidateSectionCaches('pins');
+      return json(response, 200, { status: 'success', data });
     }
     if (request.method === 'DELETE' && url.pathname === '/api/watchlist/pins') {
-      return json(response, 200, { status: 'success', data: store.unpinSymbol(url.searchParams.get('symbol')) });
+      const data = store.unpinSymbol(url.searchParams.get('symbol'));
+      invalidateSectionCaches('pins');
+      return json(response, 200, { status: 'success', data });
     }
     if (request.method === 'GET' && url.pathname === '/api/fno/indexes') {
       const quotes = store.latestQuotesByInstrumentKeys(PINNED_INDEXES.map(({ instrumentKey }) => instrumentKey));

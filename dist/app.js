@@ -1,4 +1,4 @@
-const state = { stockQuotes: [], indexQuotes: [], quotes: [], selected: null, timer: null, signals: [], btst: [], signalStatus: null, signalLimit: 10, activeView: 'overview', overviewIndexes: null, exportStatus: null, watchlist: [], watchlistLoaded: false, watchChangeSort: null, watchSearchTimer: null, cashSummary: null, cashResults: [], cashQuery: '', cashSearchTimer: null, cashLoaded: false, cashTreeOpen: new Map(), cashSignals: [], cashSignalStatus: null, cashIntraday: { rows: [], meta: null, scanning: false }, intradayFilter: 'ALL', intradayMinRvol: 0, intradaySearch: '', intradayAutoRefresh: true, intradaySound: false, intradayView: 'cards', intradaySort: { col: 'rankScore', dir: 'desc' }, intradaySeenTop: new Set(), cashStrategies: null, strategyCategory: 'ALL', activeStrategyKey: 'ALL', strategiesMinTurnover: 10, strategiesMinClean: 'auto', strategiesMinScore: 65, strategiesStrict: 0, strategiesSearch: '', cashHistorySettings: null, cashHistoryStatus: null, cashHistoryBackfillRequested: false, cashChart: null, cashChartRequest: 0, analysis: null, analysisSuggestions: [], analysisSearchTimer: null, stockFields: null, deleteSuggestions: [], deleteSearchTimer: null, fundamentals: null, fundamentalSuggestions: [], fundamentalSearchTimer: null, news: [], newsStatus: null, newsSearchTimer: null, fiiDii: [], fiiDiiStatus: null, fiiDiiStarted: false, breadth: null, breadthMode: 'industries', breadthSelectedGroup: null, breadthDragging: false, backtest: null, backtestMode: 'cash', backtestReq: 0, signalHistory: null, historyReq: 0, historyExpandedDates: new Set(), historyShowAllDays: false, autoScan: null, pins: [], pinnedItems: [], pinnedOnly: false, alerts: [], lastSeenAlertAt: 0, serviceStopped: false };
+const state = { stockQuotes: [], indexQuotes: [], quotes: [], selected: null, timer: null, signals: [], btst: [], signalStatus: null, signalLimit: 10, activeView: 'overview', overviewIndexes: null, exportStatus: null, watchlist: [], watchlistLoaded: false, watchChangeSort: null, watchSearchTimer: null, cashSummary: null, cashResults: [], cashQuery: '', cashSearchTimer: null, cashLoaded: false, cashTreeOpen: new Map(), cashSignals: [], cashSignalStatus: null, cashIntraday: { rows: [], meta: null, scanning: false }, intradayFilter: 'ALL', intradayMinRvol: 0, intradaySearch: '', intradayAutoRefresh: true, intradaySound: false, intradayView: 'cards', intradaySort: { col: 'rankScore', dir: 'desc' }, intradaySeenTop: new Set(), cashStrategies: null, strategyCategory: 'ALL', activeStrategyKey: 'ALL', strategiesMinTurnover: 10, strategiesMinClean: 'auto', strategiesMinScore: 65, strategiesStrict: 0, strategiesSearch: '', cashHistorySettings: null, cashHistoryStatus: null, cashHistoryBackfillRequested: false, cashChart: null, cashChartRequest: 0, analysis: null, analysisReq: 0, analysisSuggestions: [], analysisSearchTimer: null, stockFields: null, deleteSuggestions: [], deleteSearchTimer: null, fundamentals: null, fundamentalsReq: 0, fundamentalSuggestions: [], fundamentalSearchTimer: null, chainReq: 0, news: [], newsStatus: null, newsSearchTimer: null, fiiDii: [], fiiDiiStatus: null, fiiDiiStarted: false, breadth: null, breadthMode: 'industries', breadthSelectedGroup: null, breadthDragging: false, backtest: null, backtestMode: 'cash', backtestReq: 0, signalHistory: null, historyReq: 0, historyExpandedDates: new Set(), historyShowAllDays: false, autoScan: null, pins: [], pinnedItems: [], pinnedOnly: false, alerts: [], lastSeenAlertAt: 0, serviceStopped: false };
 const renderSignatures = new Map();
 function changedRender(key, signature) {
   const prev = renderSignatures.get(key);
@@ -6,13 +6,116 @@ function changedRender(key, signature) {
   renderSignatures.set(key, signature);
   return true;
 }
+const SECTION_CACHE_PREFIX = 'ms_sc_v2:';
+const SECTION_MEMORY_CACHE = new Map();
+const SECTION_INFLIGHT = new Map();
+const MAX_SECTION_CACHE = 160;
+const SESSION_CACHE_MAX_AGE = 1_800_000;
+function readSectionCache(key) {
+  const mem = SECTION_MEMORY_CACHE.get(key);
+  if (mem) {
+    SECTION_MEMORY_CACHE.delete(key);
+    SECTION_MEMORY_CACHE.set(key, mem);
+    return mem;
+  }
+  try {
+    const raw = sessionStorage.getItem(`${SECTION_CACHE_PREFIX}${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.savedAt !== 'number' || Date.now() - parsed.savedAt > SESSION_CACHE_MAX_AGE) {
+      sessionStorage.removeItem(`${SECTION_CACHE_PREFIX}${key}`);
+      return null;
+    }
+    SECTION_MEMORY_CACHE.set(key, parsed);
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+function writeSectionCache(key, value, persist = false) {
+  const entry = { value, savedAt: Date.now() };
+  SECTION_MEMORY_CACHE.delete(key);
+  SECTION_MEMORY_CACHE.set(key, entry);
+  while (SECTION_MEMORY_CACHE.size > MAX_SECTION_CACHE) {
+    const oldest = SECTION_MEMORY_CACHE.keys().next().value;
+    if (oldest === undefined) break;
+    SECTION_MEMORY_CACHE.delete(oldest);
+  }
+  if (persist) {
+    try {
+      sessionStorage.setItem(`${SECTION_CACHE_PREFIX}${key}`, JSON.stringify(entry));
+    } catch { /* ignore storage quota limits */ }
+  }
+  return value;
+}
+function invalidateClientCache(...prefixes) {
+  const list = prefixes.filter(Boolean);
+  if (!list.length) return;
+  for (const key of SECTION_MEMORY_CACHE.keys()) {
+    if (list.some((prefix) => key.includes(prefix))) SECTION_MEMORY_CACHE.delete(key);
+  }
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const storageKey = sessionStorage.key(i);
+      if (storageKey?.startsWith(SECTION_CACHE_PREFIX) && list.some((prefix) => storageKey.includes(prefix))) {
+        sessionStorage.removeItem(storageKey);
+      }
+    }
+  } catch { /* ignore storage access issues */ }
+}
+function invalidateClientCacheForMutation(path) {
+  const route = String(path ?? '').replace(/^\/api\//, '');
+  if (route.startsWith('market/refresh') || route.startsWith('watchlist/refresh') || route.startsWith('fno/refresh') || route.startsWith('settings/stocks') || route.startsWith('cash/history/backfill')) {
+    invalidateClientCache('/api/');
+    return;
+  }
+  if (route.startsWith('signals/scan')) invalidateClientCache('signals?', 'btst?', 'watchlist');
+  else if (route.startsWith('cash/signals/scan')) invalidateClientCache('cash/signals', 'cash/strategies', 'signals/history', 'data/breadth', 'watchlist');
+  else if (route.startsWith('cash/intraday/scan')) invalidateClientCache('cash/intraday');
+  else if (route.startsWith('cash/strategies/scan')) invalidateClientCache('cash/strategies');
+  else if (route.startsWith('signals/history') || route.startsWith('signals/backtest')) invalidateClientCache('signals/history');
+  else if (route.startsWith('news/scan')) invalidateClientCache('news?');
+  else if (route.startsWith('data/fii-dii/sync')) invalidateClientCache('data/fii-dii', 'data/breadth');
+  else if (route.startsWith('watchlist/pins')) invalidateClientCache('watchlist');
+  else if (route.startsWith('settings/')) invalidateClientCache('settings/');
+}
+function fetchAndCachePath(path, { persist = false } = {}) {
+  if (SECTION_INFLIGHT.has(path)) return SECTION_INFLIGHT.get(path);
+  const promise = api(path)
+    .then((data) => writeSectionCache(path, data, persist))
+    .finally(() => { SECTION_INFLIGHT.delete(path); });
+  SECTION_INFLIGHT.set(path, promise);
+  return promise;
+}
+async function cachedApi(path, { ttlMs = 10_000, staleMs = 600_000, persist = false, force = false, onUpdate = null } = {}) {
+  if (!force) {
+    const cached = readSectionCache(path);
+    if (cached) {
+      const age = Date.now() - cached.savedAt;
+      if (age < ttlMs) return cached.value;
+      if (age < staleMs) {
+        if (typeof onUpdate === 'function') {
+          fetchAndCachePath(path, { persist })
+            .then((fresh) => { onUpdate(fresh); })
+            .catch(() => {});
+        }
+        return cached.value;
+      }
+    }
+  }
+  return fetchAndCachePath(path, { persist });
+}
 const $ = (selector) => document.querySelector(selector);
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const viewNames = { overview: 'Overview', watchlist: 'Watchlist', analysis: 'Analysis', signals: 'FnO Signals', options: 'Option intelligence', 'cash-signals': 'Cash signals', intraday: 'Intraday Cash', strategies: 'Strategies', backtest: 'Hit-Rate & Log', cash: 'Cash equities', fundamentals: 'Fundamentals', news: 'News', data: 'Data', industry: 'Industry', settings: 'Settings' };
 
 function toast(message) { const el = $('#toast'); el.textContent = message; el.classList.add('show'); clearTimeout(state.timer); state.timer = setTimeout(() => el.classList.remove('show'), 3200); }
-function api(path, options) { return fetch(path, options).then(async (response) => { const body = await response.json(); if (!response.ok || body.status === 'error') throw new Error(body.errors?.[0]?.message ?? 'Request failed.'); return body.data; }); }
+function api(path, options) {
+  const method = String(options?.method ?? 'GET').toUpperCase();
+  if (method !== 'GET') invalidateClientCacheForMutation(path);
+  return fetch(path, options).then(async (response) => { const body = await response.json(); if (!response.ok || body.status === 'error') throw new Error(body.errors?.[0]?.message ?? 'Request failed.'); return body.data; });
+}
 function isPrice(value) { return Number.isFinite(value); }
 function price(value) { return isPrice(value) ? currency.format(value) : '—'; }
 function changeOf(quote) { const value = isPrice(quote.lastPrice) && isPrice(quote.closePrice) && quote.closePrice !== 0 ? ((quote.lastPrice - quote.closePrice) / quote.closePrice) * 100 : null; return Number.isFinite(value) ? value : null; }
@@ -206,8 +309,19 @@ function renderWatchlist() {
   $('#watch-rows').innerHTML = rows.map(watchRow).join('') || `<tr><td colspan="7" class="watch-empty-cell">${state.pinnedOnly ? 'No pinned stocks match your filter. Click ☆ on any stock to star it.' : 'No matching classified stocks.'}</td></tr>`;
   const sort = $('#sort-watch-change'); sort.classList.toggle('active', Boolean(state.watchChangeSort)); sort.querySelector('i').textContent = state.watchChangeSort === 'asc' ? '↑' : state.watchChangeSort === 'desc' ? '↓' : '↕';
 }
-async function loadWatchlist() {
-  try { state.watchlist = await api('/api/watchlist'); state.watchlistLoaded = true; renderWatchlist(); } catch (error) { if (state.activeView === 'watchlist') toast(`Watchlist unavailable: ${error.message}`); }
+async function loadWatchlist({ force = false } = {}) {
+  const apply = (rows) => {
+    const sig = JSON.stringify([rows?.length ?? 0, rows?.[0]?.symbol, rows?.[0]?.lastPrice, rows?.[0]?.receivedAt, rows?.[1]?.lastPrice, state.pins.length]);
+    state.watchlist = rows ?? [];
+    state.watchlistLoaded = true;
+    if (changedRender('watchlistRows', sig)) renderWatchlist();
+  };
+  try {
+    const rows = await cachedApi('/api/watchlist', { ttlMs: 8_000, persist: true, force, onUpdate: apply });
+    apply(rows);
+  } catch (error) {
+    if (state.activeView === 'watchlist') toast(`Watchlist unavailable: ${error.message}`);
+  }
 }
 async function refreshWatchlist() {
   const button = $('#refresh-watchlist'); button.disabled = true; button.textContent = 'Refreshing…';
@@ -291,9 +405,91 @@ function renderSrCard(level, kind) {
   const dist = level.distancePct == null ? '—' : `${level.distancePct >= 0 ? '+' : ''}${level.distancePct.toFixed(2)}%`;
   return `<article class="overview-sr-card ${kind}"><header><span>${kind === 'support' ? 'SUPPORT' : 'RESISTANCE'}</span><b>${escapeHtml(level.rank)}</b></header><strong>${number.format(level.strike)}</strong><small>OI ${number.format(level.oi)} · ${dist}</small></article>`;
 }
+function renderOverviewVixRange(vix, niftyItem = null) {
+  const panel = $('#overview-vix-range');
+  if (!panel) return;
+  panel.hidden = false;
+  const vixVal = Number(vix?.vix);
+  const niftySpot = Number(vix?.niftyPrice ?? niftyItem?.quote?.lastPrice);
+  const opt = niftyItem?.optionMetrics ?? null;
+  const hasVix = Number.isFinite(vixVal) && vixVal > 0;
+  const hasNifty = Number.isFinite(niftySpot) && niftySpot > 0;
+
+  const weeklyPct = vix?.weeklyMovePct ?? (hasVix ? Number((vixVal / Math.sqrt(52)).toFixed(2)) : null);
+  const weeklyPts = vix?.weeklyMovePoints ?? (hasVix && hasNifty ? Number(((niftySpot * (vixVal / Math.sqrt(52))) / 100).toFixed(2)) : null);
+  const lower = vix?.lower ?? (weeklyPts != null && hasNifty ? Number((niftySpot - weeklyPts).toFixed(2)) : null);
+  const upper = vix?.upper ?? (weeklyPts != null && hasNifty ? Number((niftySpot + weeklyPts).toFixed(2)) : null);
+
+  const dailyPct = vix?.dailyMovePct ?? (hasVix ? Number((vixVal / Math.sqrt(252)).toFixed(2)) : null);
+  const dailyPts = vix?.dailyMovePoints ?? (hasVix && hasNifty ? Number(((niftySpot * (vixVal / Math.sqrt(252))) / 100).toFixed(2)) : null);
+  const dailyLower = vix?.dailyLower ?? (dailyPts != null && hasNifty ? Number((niftySpot - dailyPts).toFixed(2)) : null);
+  const dailyUpper = vix?.dailyUpper ?? (dailyPts != null && hasNifty ? Number((niftySpot + dailyPts).toFixed(2)) : null);
+
+  const straddle = Number(vix?.straddle ?? opt?.impliedMove);
+  const hasStraddle = Number.isFinite(straddle) && straddle > 0;
+  const straddle1Pts = vix?.straddle1SigmaPoints ?? (hasStraddle ? Number((0.85 * straddle).toFixed(2)) : null);
+  const straddle1Pct = vix?.straddle1SigmaPct ?? (straddle1Pts != null && hasNifty ? Number(((straddle1Pts / niftySpot) * 100).toFixed(2)) : null);
+  const straddleLower = vix?.straddleLower ?? (straddle1Pts != null && hasNifty ? Number((niftySpot - straddle1Pts).toFixed(2)) : null);
+  const straddleUpper = vix?.straddleUpper ?? (straddle1Pts != null && hasNifty ? Number((niftySpot + straddle1Pts).toFixed(2)) : null);
+
+  const skewLower = vix?.skewLower ?? null;
+  const skewUpper = vix?.skewUpper ?? null;
+  const dte = vix?.tradingDaysToExpiry;
+  const chg = Number(vix?.vixChangePct);
+  const chgHtml = Number.isFinite(chg)
+    ? `<small class="${chg >= 0 ? 'down' : 'up'}">${chg >= 0 ? '+' : ''}${chg.toFixed(2)}% today · Spot ${hasNifty ? number.format(niftySpot) : '—'}</small>`
+    : `<small>${vix == null ? 'Restart backend for VIX' : (hasNifty ? `Nifty ${number.format(niftySpot)}` : 'Annualized volatility')}</small>`;
+  const fmtBand = (lo, hi) => (lo != null && hi != null ? `${number.format(lo)} – ${number.format(hi)}` : '—');
+  const vixChartUrl = `https://tv.upstox.com/trading-terminal/charts/${encodeURIComponent('NSE_INDEX|India VIX')}?isFromPW3=true`;
+  const pillText = straddle1Pct != null
+    ? `Expiry 1σ ±${straddle1Pct}%`
+    : (weeklyPct != null ? `Weekly 1σ ±${weeklyPct}%` : 'Restart backend for VIX');
+
+  panel.innerHTML = `
+    <div class="overview-vix-head">
+      <div>
+        <p class="kicker">INDIA VIX &amp; OPTION STRADDLE · NIFTY 50 EXPECTED RANGES (1σ)</p>
+      </div>
+      <div class="overview-vix-actions">
+        <span class="count-pill">${escapeHtml(pillText)}</span>
+        <a class="card-action-link chart" href="${escapeHtml(vixChartUrl)}" target="_blank" rel="noopener noreferrer" title="Open India VIX chart on Upstox">India VIX Chart</a>
+      </div>
+    </div>
+    <div class="overview-vix-grid">
+      <article class="overview-vix-card">
+        <span>INDIA VIX</span>
+        <strong>${hasVix ? number.format(vixVal) : '—'}</strong>
+        ${chgHtml}
+      </article>
+      <article class="overview-vix-card">
+        <span>TODAY 1D (VIX/√252)</span>
+        <strong>${fmtBand(dailyLower, dailyUpper)}</strong>
+        <small>${dailyPct == null ? 'Awaiting live VIX' : `±${dailyPct}% · ±${number.format(dailyPts)} pts`}</small>
+      </article>
+      <article class="overview-vix-card lower">
+        <span>EXPIRY 0.85× STRADDLE</span>
+        <strong class="up">${fmtBand(straddleLower, straddleUpper)}</strong>
+        <small>${straddle1Pct == null ? 'Awaiting option chain' : `±${straddle1Pct}% · 0.85× ₹${number.format(straddle)}`}</small>
+      </article>
+      <article class="overview-vix-card">
+        <span>SKEW IV (${dte == null ? 'DTE' : `${dte}D`})</span>
+        <strong>${fmtBand(skewLower, skewUpper)}</strong>
+        <small>${vix?.skewDownPct != null && vix?.skewUpPct != null ? `Put −${vix.skewDownPct}% · Call +${vix.skewUpPct}%` : 'Put/Call IV scaled to expiry'}</small>
+      </article>
+      <article class="overview-vix-card upper">
+        <span>WEEKLY VIX (VIX/√52)</span>
+        <strong>${fmtBand(lower, upper)}</strong>
+        <small>${weeklyPct == null ? 'Awaiting live VIX' : `±${weeklyPct}% · ±${number.format(weeklyPts)} pts`}</small>
+      </article>
+    </div>
+  `;
+}
 function renderOverviewIndexes() {
   const container = $('#overview-indexes');
   const items = state.overviewIndexes?.indexes ?? [];
+  const vix = state.overviewIndexes?.indiaVix ?? null;
+  const niftyItem = items.find((item) => item.instrument?.symbol === 'NIFTY50') ?? null;
+  renderOverviewVixRange(vix, niftyItem);
   if (!items.length) {
     container.innerHTML = '<div class="analysis-empty"><strong>Index data unavailable.</strong><p>Check that Upstox credentials are active and click Refresh quotes.</p></div>';
     return;
@@ -389,6 +585,8 @@ function renderOverviewIndexes() {
             <article><span>ATM / MOVE</span><strong>${opt?.atmStrike == null ? '—' : `${number.format(opt.atmStrike)}${opt.impliedMovePercent == null ? '' : ` ±${opt.impliedMovePercent}%`}`}</strong></article>
           </div>
           <div class="overview-reasons">
+            ${sym === 'NIFTY50' && opt?.impliedMove && quote.lastPrice ? `<div class="overview-reason-row"><span>EXPIRY 1σ (0.85× STRADDLE)</span><strong>${number.format(quote.lastPrice - 0.85 * opt.impliedMove)} – ${number.format(quote.lastPrice + 0.85 * opt.impliedMove)} (±${((0.85 * opt.impliedMove / quote.lastPrice) * 100).toFixed(2)}%)</strong></div>` : ''}
+            ${sym === 'NIFTY50' && vix?.available ? `<div class="overview-reason-row"><span>TODAY 1D / WEEKLY VIX</span><strong>${number.format(vix.dailyLower)}–${number.format(vix.dailyUpper)} (±${vix.dailyMovePct}%) · ${number.format(vix.lower)}–${number.format(vix.upper)} (±${vix.weeklyMovePct}%)</strong></div>` : ''}
             ${(sig.factors ?? []).map((f) => `<div class="overview-reason-row ${f.tone}"><span>${escapeHtml(f.label)}</span><strong>${escapeHtml(f.value)}</strong></div>`).join('')}
           </div>
         </article>
@@ -399,11 +597,13 @@ function renderOverviewIndexes() {
 async function loadOverviewIndexes({ force = false } = {}) {
   if (state.serviceStopped) return;
   if (!force && document.querySelector('.overview-chart-surface:hover')) return;
-  try {
-    const interval = $('#overview-interval')?.value ?? '5';
-    const expiry = $('#overview-expiry')?.value ?? 'auto';
-    const data = await api(`/api/overview/indexes?interval=${encodeURIComponent(interval)}&expiry=${encodeURIComponent(expiry)}`);
-    const sig = JSON.stringify([interval, expiry, (data.indexes ?? []).map((item) => [
+  const interval = $('#overview-interval')?.value ?? '5';
+  const expiry = $('#overview-expiry')?.value ?? 'auto';
+  const path = `/api/overview/indexes?interval=${encodeURIComponent(interval)}&expiry=${encodeURIComponent(expiry)}`;
+  const apply = (data, { forced = false } = {}) => {
+    if (state.serviceStopped) return;
+    if (($('#overview-interval')?.value ?? '5') !== interval || ($('#overview-expiry')?.value ?? 'auto') !== expiry) return;
+    const sig = JSON.stringify([interval, expiry, data?.indiaVix?.vix, data?.indiaVix?.lower, data?.indiaVix?.upper, data?.indiaVix?.dailyLower, data?.indiaVix?.straddleLower, data?.indiaVix?.skewLower, (data?.indexes ?? []).map((item) => [
       item.instrument?.symbol,
       item.quote?.lastPrice,
       item.candles?.length,
@@ -413,7 +613,11 @@ async function loadOverviewIndexes({ force = false } = {}) {
       item.resistances?.[0]?.strike
     ])]);
     state.overviewIndexes = data;
-    if (force || changedRender('overview', sig)) renderOverviewIndexes();
+    if (forced || changedRender('overview', sig)) renderOverviewIndexes();
+  };
+  try {
+    const data = await cachedApi(path, { ttlMs: 4_000, persist: true, force, onUpdate: (fresh) => apply(fresh) });
+    apply(data, { forced: force });
   } catch (error) {
     if (state.activeView === 'overview' && !state.serviceStopped) toast(`Overview unavailable: ${error.message}`);
   }
@@ -524,10 +728,27 @@ function renderCashCompanyChart(chartData) {
   chart.innerHTML = `<div class="cash-company-chart-heading"><span>PRICE HISTORY</span><small>${number.format(candles.length)} sessions · ${cashChartDate(candles[0].timestamp)} to ${cashChartDate(candles.at(-1).timestamp)}</small></div><div class="cash-company-chart-surface" role="button" tabindex="0" aria-label="Price-history chart. Click to expand." title="Hover for date and close. Click to expand."><button type="button" class="cash-company-chart-expand" tabindex="-1">Expand chart</button><svg viewBox="0 0 ${geometry.width} ${geometry.height}" preserveAspectRatio="none" aria-hidden="true"><line class="cash-company-chart-grid" x1="${geometry.pad.left}" y1="${geometry.y(geometry.low + (geometry.high - geometry.low) * .25)}" x2="${geometry.width - geometry.pad.right}" y2="${geometry.y(geometry.low + (geometry.high - geometry.low) * .25)}"/><line class="cash-company-chart-grid" x1="${geometry.pad.left}" y1="${geometry.y(geometry.low + (geometry.high - geometry.low) * .75)}" x2="${geometry.width - geometry.pad.right}" y2="${geometry.y(geometry.low + (geometry.high - geometry.low) * .75)}"/><polygon class="cash-company-chart-area" points="${area}"/><polyline class="cash-company-chart-line" points="${geometry.points}"/><line class="cash-company-chart-guide" x1="0" x2="0" y1="${geometry.pad.top}" y2="${geometry.height - geometry.pad.bottom}"/><circle class="cash-company-chart-marker" r="4" cx="0" cy="0"/><text class="cash-company-chart-axis cash-company-chart-axis-start" x="${geometry.pad.left}" y="${geometry.height - 7}">${cashChartDate(candles[0].timestamp)}</text><text class="cash-company-chart-axis cash-company-chart-axis-end" x="${geometry.width - geometry.pad.right}" y="${geometry.height - 7}">${cashChartDate(candles.at(-1).timestamp)}</text></svg><div class="cash-company-chart-tooltip"></div></div>`;
   bindCashCompanyChart(candles);
 }
-async function loadCashCompanyChart(symbol) {
-  const request = ++state.cashChartRequest; const chart = $('#cash-company-chart');
-  chart.className = 'cash-company-chart is-loading'; chart.innerHTML = '<div class="cash-company-chart-heading"><span>PRICE HISTORY</span><small>Reading local daily cache…</small></div><div class="cash-company-chart-empty">Loading full available history…</div>';
-  try { const data = await api(`/api/cash/history?symbol=${encodeURIComponent(symbol)}`); if (request !== state.cashChartRequest) return; state.cashChart = data; renderCashCompanyChart(data); } catch (error) { if (request !== state.cashChartRequest) return; renderCashCompanyChart(null); }
+async function loadCashCompanyChart(symbol, { force = false } = {}) {
+  const request = ++state.cashChartRequest;
+  const chart = $('#cash-company-chart');
+  const path = `/api/cash/history?symbol=${encodeURIComponent(symbol)}`;
+  const hasCache = !force && Boolean(readSectionCache(path));
+  if (!hasCache) {
+    chart.className = 'cash-company-chart is-loading';
+    chart.innerHTML = '<div class="cash-company-chart-heading"><span>PRICE HISTORY</span><small>Reading local daily cache…</small></div><div class="cash-company-chart-empty">Loading full available history…</div>';
+  }
+  const apply = (data) => {
+    if (request !== state.cashChartRequest) return;
+    state.cashChart = data;
+    renderCashCompanyChart(data);
+  };
+  try {
+    const data = await cachedApi(path, { ttlMs: 60_000, staleMs: 300_000, force, onUpdate: apply });
+    apply(data);
+  } catch {
+    if (request !== state.cashChartRequest) return;
+    renderCashCompanyChart(null);
+  }
 }
 function fundamentalsData(entry) { return entry?.data ?? null; }
 function fundamentalNumber(value) { const numeric = Number(value); return Number.isFinite(numeric) ? number.format(numeric) : escapeHtml(value ?? '—'); }
@@ -570,20 +791,35 @@ function renderFundamentals(snapshot, content = $('#fundamentals-content')) {
     ${fundamentalsSection('Competitors', competitors.length ? `<div class="competitor-grid">${competitors.slice(0, 8).map((competitor) => `<article><span>${escapeHtml(competitor.sector ?? 'Sector unavailable')}</span><strong>${escapeHtml(competitor.instrument_key?.split('|').at(-1) ?? '—')}</strong><p>${escapeHtml(competitor.company_profile ?? 'Profile unavailable')}</p></article>`).join('')}</div>` : '<p class="fundamentals-empty">No competitor data returned.</p>')}
     ${failures.length ? `<p class="fundamentals-warning">Some source panels were unavailable: ${escapeHtml(failures.join(' · '))}</p>` : ''}`;
 }
-async function loadFundamentals() {
+async function loadFundamentals({ force = false } = {}) {
   const symbol = $('#fundamentals-symbol').value.trim().toUpperCase();
   if (!symbol) return toast('Enter a Cash or F&O symbol first.');
-  const button = $('#load-fundamentals'); button.disabled = true; button.textContent = 'Loading…';
-  $('#fundamentals-status').textContent = `Loading Upstox Fundamentals for ${symbol}…`;
+  const reqId = ++state.fundamentalsReq;
+  const type = $('#fundamentals-type').value;
+  const period = $('#fundamentals-period').value;
+  const path = `/api/fundamentals?symbol=${encodeURIComponent(symbol)}&type=${encodeURIComponent(type)}&period=${encodeURIComponent(period)}`;
+  const hasCache = !force && Boolean(readSectionCache(path));
+  const button = $('#load-fundamentals');
+  if (!hasCache) {
+    button.disabled = true; button.textContent = 'Loading…';
+    $('#fundamentals-status').textContent = `Loading Upstox Fundamentals for ${symbol}…`;
+  }
+  const apply = (data) => {
+    if (reqId !== state.fundamentalsReq) return;
+    state.fundamentals = data;
+    renderFundamentals(data);
+    $('#fundamentals-status').textContent = `${data.instrument.symbol} loaded · ${type} · ${period} · cached locally`;
+  };
   try {
-    const type = $('#fundamentals-type').value; const period = $('#fundamentals-period').value;
-    state.fundamentals = await api(`/api/fundamentals?symbol=${encodeURIComponent(symbol)}&type=${encodeURIComponent(type)}&period=${encodeURIComponent(period)}`);
-    renderFundamentals(state.fundamentals);
-    $('#fundamentals-status').textContent = `${state.fundamentals.instrument.symbol} loaded · ${type} · ${period} · cached locally for 15 minutes`;
+    const data = await cachedApi(path, { ttlMs: 120_000, staleMs: 900_000, force, onUpdate: apply });
+    apply(data);
   } catch (error) {
+    if (reqId !== state.fundamentalsReq) return;
     $('#fundamentals-status').textContent = `Unable to load ${symbol}.`;
     toast(error.message);
-  } finally { button.disabled = false; button.textContent = 'Load company'; }
+  } finally {
+    if (reqId === state.fundamentalsReq) { button.disabled = false; button.textContent = 'Load company'; }
+  }
 }
 function renderFundamentalSuggestions() {
   const holder = $('#fundamentals-suggestions'); const input = $('#fundamentals-symbol');
@@ -599,7 +835,7 @@ async function searchFundamentalSymbols(query) {
   const normalized = query.trim();
   if (!normalized) { state.fundamentalSuggestions = []; renderFundamentalSuggestions(); return; }
   try {
-    const matches = await api(`/api/cash/symbols?q=${encodeURIComponent(normalized)}&limit=10`);
+    const matches = await cachedApi(`/api/cash/symbols?q=${encodeURIComponent(normalized)}&limit=10`, { ttlMs: 120_000 });
     if ($('#fundamentals-symbol').value === query) { state.fundamentalSuggestions = matches; renderFundamentalSuggestions(); }
   } catch { state.fundamentalSuggestions = []; renderFundamentalSuggestions(); }
 }
@@ -732,23 +968,35 @@ function renderStockAnalysis(payload) {
   renderAnalysisOptions(options);
   if (state.activeView === 'analysis') $('#market-region').textContent = isFno ? 'INDIA / F&O' : 'INDIA / CASH';
 }
-async function loadStockAnalysis() {
+async function loadStockAnalysis({ force = false } = {}) {
   const symbol = $('#analysis-symbol').value.trim().toUpperCase();
   if (!symbol) return toast('Enter a Cash or F&O stock symbol first.');
-  const button = $('#load-analysis'); button.disabled = true; button.textContent = 'Analyzing…';
-  $('#analysis-status').textContent = `Running live technical, momentum, fundamental${$('#analysis-expiry') ? ', and F&O option' : ''} analysis for ${symbol}…`;
+  const reqId = ++state.analysisReq;
+  const expiry = $('#analysis-expiry').value;
+  const type = $('#analysis-type').value;
+  const period = $('#analysis-period').value;
+  const path = `/api/analysis?symbol=${encodeURIComponent(symbol)}&expiry=${encodeURIComponent(expiry)}&type=${encodeURIComponent(type)}&period=${encodeURIComponent(period)}`;
+  const hasCache = !force && Boolean(readSectionCache(path));
+  const button = $('#load-analysis');
+  if (!hasCache) {
+    button.disabled = true; button.textContent = 'Analyzing…';
+    $('#analysis-status').textContent = `Running live technical, momentum, fundamental${$('#analysis-expiry') ? ', and F&O option' : ''} analysis for ${symbol}…`;
+  }
+  const apply = (data) => {
+    if (reqId !== state.analysisReq) return;
+    state.analysis = data;
+    renderStockAnalysis(data);
+    $('#analysis-status').textContent = `${data.instrument.symbol} analyzed · ${data.isFno ? 'F&O (signals + fundamentals + option chain)' : 'Cash (signals + fundamentals)'} · updated ${formatTime(data.fetchedAt)}`;
+  };
   try {
-    const expiry = $('#analysis-expiry').value;
-    const type = $('#analysis-type').value;
-    const period = $('#analysis-period').value;
-    state.analysis = await api(`/api/analysis?symbol=${encodeURIComponent(symbol)}&expiry=${encodeURIComponent(expiry)}&type=${encodeURIComponent(type)}&period=${encodeURIComponent(period)}`);
-    renderStockAnalysis(state.analysis);
-    $('#analysis-status').textContent = `${state.analysis.instrument.symbol} analyzed · ${state.analysis.isFno ? 'F&O (signals + fundamentals + option chain)' : 'Cash (signals + fundamentals)'} · updated ${formatTime(state.analysis.fetchedAt)}`;
+    const data = await cachedApi(path, { ttlMs: 15_000, staleMs: 300_000, force, onUpdate: apply });
+    apply(data);
   } catch (error) {
+    if (reqId !== state.analysisReq) return;
     $('#analysis-status').textContent = `Unable to analyze ${symbol}.`;
     toast(error.message);
   } finally {
-    button.disabled = false; button.textContent = 'Analyze';
+    if (reqId === state.analysisReq) { button.disabled = false; button.textContent = 'Analyze'; }
   }
 }
 function renderAnalysisSuggestions() {
@@ -765,7 +1013,7 @@ async function searchAnalysisSymbols(query) {
   const normalized = query.trim();
   if (!normalized) { state.analysisSuggestions = []; renderAnalysisSuggestions(); return; }
   try {
-    const matches = await api(`/api/cash/symbols?q=${encodeURIComponent(normalized)}&limit=10`);
+    const matches = await cachedApi(`/api/cash/symbols?q=${encodeURIComponent(normalized)}&limit=10`, { ttlMs: 120_000 });
     if ($('#analysis-symbol').value === query) { state.analysisSuggestions = matches; renderAnalysisSuggestions(); }
   } catch { state.analysisSuggestions = []; renderAnalysisSuggestions(); }
 }
@@ -788,13 +1036,22 @@ function renderNews() {
   $('#rail-news-count').textContent = state.news.length || '—';
   $('#news-grid').innerHTML = state.news.length ? state.news.map(newsCard).join('') : `<p class="signals-empty">${running ? 'Collecting the latest seven-day headlines across mapped instruments…' : 'No stored articles yet. Fetch the universe to begin.'}</p>`;
 }
-async function loadNews() {
-  try {
-    const query = $('#news-search')?.value.trim() ?? '';
-    const [articles, status] = await Promise.all([api(`/api/news?limit=150&q=${encodeURIComponent(query)}`), api('/api/news/status')]);
-    state.news = articles; state.newsStatus = status;
-    const sig = JSON.stringify([query, status.status, status.completedInstruments, articles.length, articles[0]?.articleLink]);
+async function loadNews({ force = false } = {}) {
+  const query = $('#news-search')?.value.trim() ?? '';
+  const path = `/api/news?limit=150&q=${encodeURIComponent(query)}`;
+  const apply = (articles, status = state.newsStatus ?? {}) => {
+    if (($('#news-search')?.value.trim() ?? '') !== query) return;
+    if (state.newsStatus?.status === 'running' && status.status === 'complete') invalidateClientCache('/api/news');
+    state.news = articles ?? []; state.newsStatus = status;
+    const sig = JSON.stringify([query, status.status, status.completedInstruments, state.news.length, state.news[0]?.articleLink]);
     if (changedRender('news', sig)) renderNews();
+  };
+  try {
+    const [articles, status] = await Promise.all([
+      cachedApi(path, { ttlMs: 15_000, persist: query === '', force, onUpdate: (fresh) => apply(fresh, state.newsStatus ?? {}) }),
+      api('/api/news/status')
+    ]);
+    apply(articles, status);
   } catch (error) { if (state.activeView === 'news') toast(`News service unavailable: ${error.message}`); }
 }
 async function startNewsScan() {
@@ -841,13 +1098,22 @@ function renderFiiDii() {
   const rows = series.slice(-12).reverse();
   $('#fii-dii-table').innerHTML = rows.length ? `<table><thead><tr><th>Date</th><th>FII buy</th><th>FII sell</th><th>FII net</th><th>DII buy</th><th>DII sell</th><th>DII net</th></tr></thead><tbody>${rows.map((row) => `<tr><td>${escapeHtml(fiiDiiDate(row.tradingDate))}</td><td>₹${number.format(row.fiiBuy ?? 0)}</td><td>₹${number.format(row.fiiSell ?? 0)}</td><td class="flow-${flowClass(row.fiiNet)}">${flowText(row.fiiNet)}</td><td>₹${number.format(row.diiBuy ?? 0)}</td><td>₹${number.format(row.diiSell ?? 0)}</td><td class="flow-${flowClass(row.diiNet)}">${flowText(row.diiNet)}</td></tr>`).join('')}</tbody></table>` : '<p class="signals-empty">The initial history will appear here after syncing.</p>';
 }
-async function loadFiiDii() {
-  try {
-    const [data, status] = await Promise.all([api('/api/data/fii-dii'), api('/api/data/fii-dii/status')]);
-    state.fiiDii = data.series ?? []; state.fiiDiiStatus = status;
+async function loadFiiDii({ force = false } = {}) {
+  const apply = (data, status = state.fiiDiiStatus ?? {}) => {
+    if (state.fiiDiiStatus?.status === 'running' && status.status === 'complete') {
+      invalidateClientCache('/api/data/fii-dii', '/api/data/breadth');
+    }
+    state.fiiDii = data?.series ?? []; state.fiiDiiStatus = status;
     const sig = JSON.stringify([status.status, state.fiiDii.length, state.fiiDii.at(-1)?.tradingDate, state.fiiDii.at(-1)?.fiiNet, state.fiiDii.at(-1)?.diiNet]);
     if (changedRender('fiiDii', sig)) renderFiiDii();
     if (!state.fiiDii.length && status.status === 'idle' && !state.fiiDiiStarted) { state.fiiDiiStarted = true; startFiiDiiSync(); }
+  };
+  try {
+    const [data, status] = await Promise.all([
+      cachedApi('/api/data/fii-dii', { ttlMs: 30_000, persist: true, force, onUpdate: (fresh) => apply(fresh, state.fiiDiiStatus ?? {}) }),
+      api('/api/data/fii-dii/status')
+    ]);
+    apply(data, status);
   } catch (error) { if (state.activeView === 'data') toast(`FII/DII data service unavailable: ${error.message}`); }
 }
 async function startFiiDiiSync() {
@@ -1023,12 +1289,16 @@ function renderBreadthHeatmap() {
     if (found.item && Array.isArray(found.item.stocks)) renderIndustryPage({ ...found, stocks: found.item.stocks });
   }
 }
-async function loadBreadthHeatmap() {
-  try {
-    const data = await api('/api/data/breadth');
+async function loadBreadthHeatmap({ force = false } = {}) {
+  const apply = (data) => {
+    if (!data) return;
     state.breadth = data;
     const sig = JSON.stringify([state.breadthMode, data.marketBreadth, data.institutionalContext?.latestDate, data.industries?.length, data.themes?.length, data.themes?.[0]?.avgChangePct]);
     if (changedRender('breadth', sig)) renderBreadthHeatmap();
+  };
+  try {
+    const data = await cachedApi('/api/data/breadth', { ttlMs: 25_000, persist: true, force, onUpdate: apply });
+    apply(data);
   } catch (error) {
     if (state.activeView === 'data' || state.activeView === 'industry') toast(`Market breadth unavailable: ${error.message}`);
   }
@@ -1191,16 +1461,20 @@ async function loadSignalBacktest() {
     if (reqId === state.backtestReq && button) { button.disabled = false; button.textContent = 'Backtest to log'; }
   }
 }
-async function loadSignalHistory() {
+async function loadSignalHistory({ force = false } = {}) {
   const reqId = ++state.historyReq;
-  try {
-    const strategy = $('#history-strategy-filter')?.value ?? 'cash';
-    const expandDates = [...state.historyExpandedDates].join(',');
-    const data = await api(`/api/signals/history?strategy=${encodeURIComponent(strategy)}&perDay=20${expandDates ? `&expandDates=${encodeURIComponent(expandDates)}` : ''}`);
-    if (reqId !== state.historyReq) return;
+  const strategy = $('#history-strategy-filter')?.value ?? 'cash';
+  const expandDates = [...state.historyExpandedDates].join(',');
+  const path = `/api/signals/history?strategy=${encodeURIComponent(strategy)}&perDay=20${expandDates ? `&expandDates=${encodeURIComponent(expandDates)}` : ''}`;
+  const apply = (data) => {
+    if (reqId !== state.historyReq || !data) return;
     state.signalHistory = data;
     const sig = JSON.stringify([strategy, data.totalLogged, data.overall?.rule10_7?.evaluated, expandDates, (data.dayGroups ?? []).map((g) => `${g.sessionDate}:${g.shownCount}:${g.avgOpenToLatest}:${g.latestDate}`)]);
     if (changedRender('signalHistory', sig)) renderSignalHistory();
+  };
+  try {
+    const data = await cachedApi(path, { ttlMs: 15_000, persist: strategy === 'cash' && !expandDates, force, onUpdate: apply });
+    apply(data);
   } catch (error) {
     if (reqId === state.historyReq && state.activeView === 'backtest') toast(`Signal history unavailable: ${error.message}`);
   }
@@ -1247,24 +1521,34 @@ async function clearSignalHistoryLog() {
     if (button) { button.disabled = false; button.textContent = 'Clear log'; }
   }
 }
-async function loadCashSummary() {
-  try {
-    const summary = await api('/api/cash/summary');
+async function loadCashSummary({ force = false } = {}) {
+  const apply = (summary) => {
+    if (!summary) return;
     state.cashSummary = summary; state.cashLoaded = true;
+    const sig = JSON.stringify([summary.total, summary.fnoTotal, summary.themes]);
+    if (!changedRender('cashSummary', sig)) return;
     $('#cash-universe-count').textContent = `${number.format(summary.total)} EQUITIES · ${number.format(summary.fnoTotal)} F&O`;
     $('#cash-theme-chips').innerHTML = summary.themes.map(cashThemeChip).join('');
     document.querySelectorAll('[data-cash-query]').forEach((button) => button.addEventListener('click', () => {
       $('#cash-search').value = button.dataset.cashQuery; searchCash(button.dataset.cashQuery);
     }));
+  };
+  try {
+    const summary = await cachedApi('/api/cash/summary', { ttlMs: 60_000, persist: true, force, onUpdate: apply });
+    apply(summary);
   } catch (error) { toast(`Cash universe unavailable: ${error.message}`); }
 }
 async function searchCash(query) {
   state.cashQuery = query;
   const normalized = query.trim();
   if (!normalized) { state.cashResults = []; state.cashTreeOpen = new Map(); renderCashResults(); return; }
+  const apply = (response) => {
+    if (state.cashQuery !== query) return;
+    state.cashResults = response?.results ?? []; state.cashTreeOpen = new Map(); renderCashResults();
+  };
   try {
-    const response = await api(`/api/cash/search?q=${encodeURIComponent(normalized)}&limit=40`);
-    if (state.cashQuery === query) { state.cashResults = response.results; state.cashTreeOpen = new Map(); renderCashResults(); }
+    const response = await cachedApi(`/api/cash/search?q=${encodeURIComponent(normalized)}&limit=40`, { ttlMs: 30_000, staleMs: 300_000, onUpdate: apply });
+    apply(response);
   } catch (error) { toast(`Cash search unavailable: ${error.message}`); }
 }
 async function copySymbol(symbol, element) {
@@ -1346,14 +1630,25 @@ function renderCashSignals() {
   ].filter(Boolean).join('');
   $('#cash-signal-grid').innerHTML = html || `<p class="signals-empty">${scanRunning || scanQueued ? 'Refreshing full-universe quotes against 3 Cash strategy gates…' : historyBusy ? 'Building the local daily-candle cache across the Cash universe…' : 'No stocks qualified across the 3 Cash strategies today (empty results allowed).'}</p>`;
 }
-async function loadCashSignals() {
-  try {
-    const [signals, status] = await Promise.all([api('/api/cash/signals?limit=100'), api('/api/cash/signals/status')]);
-    const validSignals = new Set(['Swing — Base Breakout', 'BTST — Strong Close', 'Pullback Buy — EMA Dip & Retest', 'BTST — Momentum Breakout', 'Swing — Consolidation Breakout', 'Ride the Trend — EMA Pullback', 'Momentum now', 'Momentum building']);
-    state.cashSignals = signals.filter((signal) => validSignals.has(signal.signal));
+async function loadCashSignals({ force = false } = {}) {
+  const validSignals = new Set(['Swing — Base Breakout', 'BTST — Strong Close', 'Pullback Buy — EMA Dip & Retest', 'BTST — Momentum Breakout', 'Swing — Consolidation Breakout', 'Ride the Trend — EMA Pullback', 'Momentum now', 'Momentum building']);
+  const apply = (signals, status = state.cashSignalStatus ?? {}) => {
+    const prevScan = state.cashSignalStatus?.scan?.status ?? state.cashSignalStatus?.status;
+    const nextScan = status.scan?.status ?? status.status;
+    if (['running', 'queued'].includes(prevScan) && nextScan === 'complete') {
+      invalidateClientCache('/api/cash/signals', '/api/cash/strategies', '/api/data/breadth', '/api/watchlist');
+    }
+    state.cashSignals = (signals ?? []).filter((signal) => validSignals.has(signal.signal));
     state.cashSignalStatus = status;
     const sig = JSON.stringify([status.scan?.status, status.scan?.completed, status.history?.status, status.history?.cached, state.cashSignals.length, state.cashSignals.map((s) => [s.symbol, s.close, s.strategyKey, s.stopLoss, Boolean(s.exchangeToken)])]);
     if (changedRender('cashSignals', sig)) renderCashSignals();
+  };
+  try {
+    const [signals, status] = await Promise.all([
+      cachedApi('/api/cash/signals?limit=100', { ttlMs: 5_000, persist: true, force, onUpdate: (fresh) => apply(fresh, state.cashSignalStatus ?? {}) }),
+      api('/api/cash/signals/status')
+    ]);
+    apply(signals, status);
   } catch (error) {
     if (state.activeView === 'cash-signals') toast(`Cash scanner unavailable: ${error.message}`);
   }
@@ -1597,12 +1892,17 @@ function renderCashIntraday() {
     ? `${group('Top Picks · Trade Ready (4–5/5 · Take Top 2–3)', readyRows, 'now')}${group('15m ORB Watchlist & Forming Setups', watchRows, 'building')}`
     : `<p class="signals-empty">${rows.length ? 'No 15m ORB setups match the active filters.' : 'No stocks currently pass ₹100+ · ₹100 Cr+ · Gap +0.5–4% · 15m ORB (09:30–10:45 IST) · SL ≤ 1.5%.'}</p>`;
 }
-async function loadCashIntraday({ autoScanIfEmpty = false } = {}) {
-  try {
-    const data = await api('/api/cash/intraday');
+async function loadCashIntraday({ autoScanIfEmpty = false, force = false } = {}) {
+  const apply = (data) => {
+    if (!data) return;
     state.cashIntraday = data;
     for (const r of data.rows ?? []) state.intradaySeenTop.add(`${r.symbol}:${r.strategy}`);
-    renderCashIntraday();
+    const sig = JSON.stringify([data.meta?.scannedAt, data.scanning, (data.rows ?? []).map((r) => [r.symbol, r.strategy, r.score, r.lastPrice, r.orbStage])]);
+    if (changedRender('cashIntradayData', sig)) renderCashIntraday();
+  };
+  try {
+    const data = await cachedApi('/api/cash/intraday', { ttlMs: 5_000, persist: true, force, onUpdate: apply });
+    apply(data);
     if (autoScanIfEmpty && (!data.rows?.length || (data.meta?.scannedAt && Date.now() - data.meta.scannedAt > 300_000))) {
       await scanCashIntraday({ silent: true });
     }
@@ -1621,6 +1921,7 @@ async function scanCashIntraday({ silent = false } = {}) {
       toast(`⚡ New 15m ORB (${freshHits[0].score}/5): ${freshHits.map((h) => h.symbol).slice(0, 3).join(', ')}`);
     }
     for (const r of data.rows ?? []) state.intradaySeenTop.add(`${r.symbol}:${r.strategy}`);
+    writeSectionCache('/api/cash/intraday', data, true);
     state.cashIntraday = data;
     renderCashIntraday();
     if (!silent) toast(`15m ORB scan ready: ${data.meta?.tradeReadyCount ?? 0} trade-ready (${data.meta?.longCount ?? 0} total).`);
@@ -1739,10 +2040,13 @@ async function backfillCashHistory() {
   const button = $('#backfill-cash-history'); button.disabled = true; button.textContent = 'Checking cache…';
   try { await saveCashHistorySettings(); state.cashHistoryBackfillRequested = true; state.cashHistoryStatus = { ...(state.cashHistoryStatus ?? {}), status: 'queued', phase: 'preparing local cache' }; renderCashHistorySettings(); const status = await api('/api/cash/history/backfill', { method: 'POST' }); state.cashHistoryStatus = status; toast('Checking which Cash histories are already fully imported.'); await loadCashHistorySettings(); } catch (error) { state.cashHistoryBackfillRequested = false; renderCashHistorySettings(); toast(error.message); } finally { button.disabled = false; button.textContent = 'Backfill missing history'; }
 }
-async function loadStockFields() {
+async function loadStockFields({ force = false } = {}) {
   try {
-    state.stockFields = await api('/api/settings/stock-fields');
-    const summary = await api('/api/cash/summary').catch(() => null);
+    const [fields, summary] = await Promise.all([
+      cachedApi('/api/settings/stock-fields', { ttlMs: 120_000, persist: true, force }),
+      cachedApi('/api/cash/summary', { ttlMs: 60_000, persist: true, force }).catch(() => null)
+    ]);
+    state.stockFields = fields;
     if (summary) $('#stock-manage-count').textContent = `${number.format(summary.total)} STOCKS`;
   } catch (error) {
     if (state.activeView === 'settings') toast(`Unable to load classification fields: ${error.message}`);
@@ -1828,7 +2132,7 @@ async function searchDeleteSymbols(query) {
   const normalized = query.trim();
   if (!normalized) { state.deleteSuggestions = []; renderDeleteSuggestions(); return; }
   try {
-    const matches = await api(`/api/cash/symbols?q=${encodeURIComponent(normalized)}&limit=10`);
+    const matches = await cachedApi(`/api/cash/symbols?q=${encodeURIComponent(normalized)}&limit=10`, { ttlMs: 120_000 });
     if ($('#delete-stock-symbol').value === query) { state.deleteSuggestions = matches; renderDeleteSuggestions(); }
   } catch { state.deleteSuggestions = []; renderDeleteSuggestions(); }
 }
@@ -1923,22 +2227,36 @@ async function openOptionsFor(symbol, expiry = null) {
   await loadChain();
 }
 
-async function loadSignals() {
-  try {
-    const [signals, btst, status] = await Promise.all([api('/api/signals?limit=220'), api('/api/btst?limit=40'), api('/api/signals/status')]);
-    state.signals = signals; state.btst = btst; state.signalStatus = status;
-    const sig = JSON.stringify([status.status, status.completed, state.signalLimit, state.exportStatus?.fnoStale, signals.length, signals.slice(0, 6).map((s) => [s.symbol, s.score, s.spot, Boolean(s.exchangeToken)]), btst.length]);
+async function loadSignals({ force = false } = {}) {
+  const apply = (signals, btst, status = state.signalStatus ?? {}) => {
+    if (state.signalStatus?.status === 'running' && status.status === 'complete') {
+      invalidateClientCache('/api/signals', '/api/btst', '/api/watchlist');
+    }
+    state.signals = signals ?? []; state.btst = btst ?? []; state.signalStatus = status;
+    const sig = JSON.stringify([status.status, status.completed, state.signalLimit, state.exportStatus?.fnoStale, state.signals.length, state.signals.slice(0, 6).map((s) => [s.symbol, s.score, s.spot, Boolean(s.exchangeToken)]), state.btst.length]);
     if (changedRender('fnoSignals', sig)) renderSignals();
+  };
+  try {
+    const [signals, btst, status] = await Promise.all([
+      cachedApi('/api/signals?limit=220', { ttlMs: 5_000, persist: true, force, onUpdate: (fresh) => apply(fresh, state.btst, state.signalStatus ?? {}) }),
+      cachedApi('/api/btst?limit=40', { ttlMs: 5_000, persist: true, force, onUpdate: (fresh) => apply(state.signals, fresh, state.signalStatus ?? {}) }),
+      api('/api/signals/status')
+    ]);
+    apply(signals, btst, status);
   } catch (error) { $('#signals-progress').textContent = `Scanner unavailable: ${error.message}`; }
 }
-async function startSignalScan() { try { await api('/api/signals/scan', { method: 'POST' }); await loadSignals(); } catch (error) { toast(error.message); } }
+async function startSignalScan() { try { await api('/api/signals/scan', { method: 'POST' }); await loadSignals({ force: true }); } catch (error) { toast(error.message); } }
 async function selectSymbol(symbol) { state.selected = state.quotes.find((quote) => quote.symbol === symbol) ?? state.selected; if (!state.selected) return; renderSelectedQuote(); }
 async function inspectSymbol(symbol) { await selectSymbol(symbol); openView('options'); if (!state.selected?.isIndex) await loadChain(); }
-async function loadChain() {
+async function loadChain({ force = false } = {}) {
   const symbol = $('#option-symbol').value; const expiry = $('#option-expiry').value; if (!symbol) return toast('Select a mapped F&O underlying first.');
-  const button = $('#load-chain'); button.disabled = true; button.textContent = 'Loading…';
-  try {
-    const payload = await api(`/api/fno/options/signal?symbol=${encodeURIComponent(symbol)}&expiry=${encodeURIComponent(expiry)}`);
+  const reqId = ++state.chainReq;
+  const path = `/api/fno/options/signal?symbol=${encodeURIComponent(symbol)}&expiry=${encodeURIComponent(expiry)}`;
+  const hasCache = !force && Boolean(readSectionCache(path));
+  const button = $('#load-chain');
+  if (!hasCache) { button.disabled = true; button.textContent = 'Loading…'; }
+  const apply = (payload) => {
+    if (reqId !== state.chainReq || !payload) return;
     const chain = payload.chain; const analysis = payload.optionAnalysis; const spot = analysis.metrics?.spot ?? chain[0]?.underlying_spot_price;
     const ordered = chain.slice().sort((a, b) => a.strike_price - b.strike_price);
     const atm = ordered.reduce((best, row) => !best || Math.abs(row.strike_price - spot) < Math.abs(best.strike_price - spot) ? row : best, null);
@@ -1956,7 +2274,15 @@ async function loadChain() {
     $('#metric-rows').textContent = `${chain.length} / ${chain.length}`;
     renderCombinedSignal(payload.signal); renderAnalysis(analysis); renderBtstAnalysis(payload.btst);
     $('#option-chain-body').innerHTML = ordered.map((row) => renderOptionRow(row, atm)).join('');
-  } catch (error) { toast(error.message); } finally { button.disabled = false; button.textContent = 'Load chain'; }
+  };
+  try {
+    const payload = await cachedApi(path, { ttlMs: 4_000, staleMs: 120_000, force, onUpdate: apply });
+    apply(payload);
+  } catch (error) {
+    if (reqId === state.chainReq) toast(error.message);
+  } finally {
+    if (reqId === state.chainReq) { button.disabled = false; button.textContent = 'Load chain'; }
+  }
 }
 function activeExportScope() {
   if (state.activeView === 'backtest') return 'hitrate';
@@ -2077,17 +2403,18 @@ function closeAllPopovers() {
   document.querySelectorAll('.field-suggestions').forEach((list) => { list.hidden = true; });
 }
 function refreshActiveView() {
-  if (state.activeView === 'overview') return loadOverviewIndexes();
+  if (state.activeView === 'overview') return loadOverviewIndexes({ force: true });
   if (state.activeView === 'watchlist') return refreshWatchlist();
-  if (state.activeView === 'analysis') return $('#analysis-symbol')?.value.trim() ? loadStockAnalysis() : toast('Enter a symbol to analyze.');
-  if (state.activeView === 'signals') return loadSignals();
-  if (state.activeView === 'options') return $('#option-symbol')?.value ? loadChain() : toast('Select an F&O symbol.');
-  if (state.activeView === 'cash-signals') return loadCashSignals();
+  if (state.activeView === 'analysis') return $('#analysis-symbol')?.value.trim() ? loadStockAnalysis({ force: true }) : toast('Enter a symbol to analyze.');
+  if (state.activeView === 'signals') return loadSignals({ force: true });
+  if (state.activeView === 'options') return $('#option-symbol')?.value ? loadChain({ force: true }) : toast('Select an F&O symbol.');
+  if (state.activeView === 'cash-signals') return loadCashSignals({ force: true });
   if (state.activeView === 'intraday') return scanCashIntraday({ silent: false });
   if (state.activeView === 'strategies') return scanCashStrategiesLive();
-  if (state.activeView === 'backtest') return loadBacktestView();
-  if (state.activeView === 'data') { loadFiiDii(); return loadBreadthHeatmap(); }
-  if (state.activeView === 'news') return loadNews();
+  if (state.activeView === 'backtest') return loadSignalHistory({ force: true });
+  if (state.activeView === 'data') { loadFiiDii({ force: true }); return loadBreadthHeatmap({ force: true }); }
+  if (state.activeView === 'industry') return loadBreadthHeatmap({ force: true }).then(() => loadIndustryView());
+  if (state.activeView === 'news') return loadNews({ force: true });
   if (state.activeView === 'settings') { loadCashHistorySettings(); return loadAutoScanSettings(); }
 }
 
@@ -2502,11 +2829,29 @@ function renderCashStrategies() {
     ? `<div class="cash-signal-grid">${rows.map(card).join('')}</div>`
     : '<p class="signals-empty">No buy-side setups cleared this quant filter. Try lowering Min Score or switching Category.</p>';
 }
-async function loadCashStrategies() {
+async function loadCashStrategies({ force = false } = {}) {
+  const minTurnoverCr = state.strategiesMinTurnover;
+  const minCleanliness = state.strategiesMinClean;
+  const minQuantScore = state.strategiesMinScore;
+  const strictEligibility = state.strategiesStrict;
+  const qs = `minTurnoverCr=${encodeURIComponent(minTurnoverCr)}&minCleanliness=${encodeURIComponent(minCleanliness)}&minQuantScore=${encodeURIComponent(minQuantScore)}&strictEligibility=${strictEligibility}`;
+  const path = `/api/cash/strategies?${qs}`;
+  const apply = (data) => {
+    if (!data) return;
+    if (state.strategiesMinTurnover !== minTurnoverCr || state.strategiesMinClean !== minCleanliness || state.strategiesMinScore !== minQuantScore || state.strategiesStrict !== strictEligibility) return;
+    state.cashStrategies = data;
+    const sig = JSON.stringify([qs, data.latestCandleDate, data.evaluated, data.totalHits, (data.topAll ?? []).slice(0, 8).map((r) => [r.symbol, r.quantScore ?? r.rankScore, r.pattern])]);
+    if (changedRender('cashStrategiesData', sig)) renderCashStrategies();
+  };
   try {
-    const qs = `minTurnoverCr=${encodeURIComponent(state.strategiesMinTurnover)}&minCleanliness=${encodeURIComponent(state.strategiesMinClean)}&minQuantScore=${encodeURIComponent(state.strategiesMinScore)}&strictEligibility=${state.strategiesStrict}`;
-    state.cashStrategies = await api(`/api/cash/strategies?${qs}`);
-    renderCashStrategies();
+    const data = await cachedApi(path, {
+      ttlMs: 60_000,
+      staleMs: 600_000,
+      persist: qs === 'minTurnoverCr=10&minCleanliness=auto&minQuantScore=65&strictEligibility=0',
+      force,
+      onUpdate: apply
+    });
+    apply(data);
   } catch (error) {
     if (state.activeView === 'strategies') toast(`Strategies unavailable: ${error.message}`);
   }
@@ -2525,6 +2870,8 @@ async function scanCashStrategiesLive() {
         strictEligibility: Boolean(state.strategiesStrict)
       })
     });
+    const qs = `minTurnoverCr=${encodeURIComponent(state.strategiesMinTurnover)}&minCleanliness=${encodeURIComponent(state.strategiesMinClean)}&minQuantScore=${encodeURIComponent(state.strategiesMinScore)}&strictEligibility=${state.strategiesStrict}`;
+    writeSectionCache(`/api/cash/strategies?${qs}`, state.cashStrategies, qs === 'minTurnoverCr=10&minCleanliness=auto&minQuantScore=65&strictEligibility=0');
     renderCashStrategies();
     toast(`Quant strategies refreshed across ${number.format(state.cashStrategies?.evaluated ?? 0)} stocks (${number.format(state.cashStrategies?.totalHits ?? 0)} hits).`);
   } catch (error) {

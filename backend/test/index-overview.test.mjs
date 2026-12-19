@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyzeIndexIntraday } from '../src/index-overview.mjs';
+import { analyzeIndexIntraday, computeNiftyVixRange } from '../src/index-overview.mjs';
 
 function makeIntradayCandles(count, start = 25500, step = 10) {
   const base = Date.parse('2026-12-11T09:15:00+05:30');
@@ -65,4 +65,34 @@ test('prefers active intraday OI corridor over far-OTM monthly strikes for S1/R1
   assert.equal(result.supports[1].strike, 25600);
   assert.equal(result.resistances[0].strike, 25800);
   assert.equal(result.resistances[1].strike, 25900);
+});
+
+test('computes multi-horizon Nifty range: VIX/sqrt(52), daily VIX/sqrt(252), 0.85x straddle & skew IV', () => {
+  const exactTwoPctVix = 2 * Math.sqrt(52); // 14.422205... -> exactly 2.00%
+  const range = computeNiftyVixRange({
+    niftyPrice: 24000,
+    vixValue: exactTwoPctVix,
+    vixPrevClose: 15,
+    optionMetrics: { impliedMove: 400, atmPutIv: 16, atmCallIv: 12 },
+    expiry: '2026-12-22',
+    nowMs: Date.parse('2026-12-20T02:00:00+05:30') // Sun -> Mon, Tue = 2 trading sessions
+  });
+  assert.equal(range.available, true);
+  assert.equal(range.weeklyMovePct, 2);
+  assert.equal(range.weeklyMovePoints, 480);
+  assert.equal(range.lower, 23520);
+  assert.equal(range.upper, 24480);
+  assert.equal(range.dailyMovePct, Number((exactTwoPctVix / Math.sqrt(252)).toFixed(2)));
+  assert.ok(range.dailyLower > range.lower && range.dailyUpper < range.upper);
+  assert.equal(range.straddle1SigmaPoints, 340); // 0.85 * 400
+  assert.equal(range.straddleLower, 23660);
+  assert.equal(range.straddleUpper, 24340);
+  assert.equal(range.tradingDaysToExpiry, 2);
+  assert.ok(range.skewDownPct > range.skewUpPct);
+  assert.ok(range.vixChangePct < 0);
+
+  const missing = computeNiftyVixRange({ niftyPrice: 24000, vixValue: null });
+  assert.equal(missing.available, false);
+  assert.equal(missing.lower, null);
+  assert.equal(missing.upper, null);
 });

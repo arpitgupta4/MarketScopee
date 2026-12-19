@@ -125,7 +125,9 @@ export function analyzeOptionChain(chain) {
       nearAtmCallVolume, nearAtmPutVolume,
       nearAtmCallOiChanges, nearAtmNegativeCallOiStrikes, nearAtmPositiveCallOiStrikes,
       callVolume: totals.callVolume, putVolume: totals.putVolume, impliedMove: straddle == null ? null : round(straddle),
-      impliedMovePercent: impliedMovePercent == null ? null : round(impliedMovePercent), ivSkew: ivSkew == null ? null : round(ivSkew)
+      impliedMovePercent: impliedMovePercent == null ? null : round(impliedMovePercent), ivSkew: ivSkew == null ? null : round(ivSkew),
+      atmCallIv: atm?.call?.iv > 0 ? round(atm.call.iv) : null,
+      atmPutIv: atm?.put?.iv > 0 ? round(atm.put.iv) : null
     },
     signals: [
       { label: 'Open-interest balance', value: pcr == null ? '—' : `PCR ${round(pcr)}${activePcr != null && Math.abs(activePcr - pcr) >= 0.05 ? ` (${pcrDisplay} near ATM)` : ''}`, detail: pcrText, tone: pcrScore > 0 ? 'positive' : pcrScore < 0 ? 'negative' : 'neutral' },

@@ -233,6 +233,8 @@ export function analyzeIndexIntraday({ instrument, candles = [], quote = null, c
       impliedMove: optionAnalysis.metrics.impliedMove,
       impliedMovePercent: optionAnalysis.metrics.impliedMovePercent,
       ivSkew: optionAnalysis.metrics.ivSkew,
+      atmCallIv: optionAnalysis.metrics.atmCallIv,
+      atmPutIv: optionAnalysis.metrics.atmPutIv,
       putOiChange: optionAnalysis.metrics.putOiChange,
       callOiChange: optionAnalysis.metrics.callOiChange,
       headline: optionAnalysis.headline
@@ -254,5 +256,131 @@ export function analyzeIndexIntraday({ instrument, candles = [], quote = null, c
       summary,
       factors
     }
+  };
+}
+
+function tradingSessionsToExpiry(expiry, nowMs = Date.now()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(expiry ?? ''))) return null;
+  const todayIst = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date(nowMs));
+  if (expiry < todayIst) return null;
+  if (expiry === todayIst) return 1;
+  const start = Date.parse(`${todayIst}T00:00:00Z`);
+  const end = Date.parse(`${expiry}T00:00:00Z`);
+  let sessions = 0;
+  for (let ms = start + 86_400_000; ms <= end; ms += 86_400_000) {
+    const day = new Date(ms).getUTCDay();
+    if (day !== 0 && day !== 6) sessions += 1;
+  }
+  return Math.max(1, sessions);
+}
+
+/**
+ * Computes multi-horizon expected Nifty 50 1σ ranges:
+ * 1) Weekly VIX baseline: Nifty ± (VIX / √52)%
+ * 2) Daily 1D VIX: Nifty ± (VIX / √252)%
+ * 3) Expiry Market-Implied: Nifty ± 0.85 × ATM Straddle
+ * 4) DTE Skew-Adjusted IV: Nifty * (1 - PutIV * √(T/252)%) to Nifty * (1 + CallIV * √(T/252)%)
+ */
+export function computeNiftyVixRange({
+  niftyPrice,
+  vixValue,
+  vixPrevClose = null,
+  vixReceivedAt = null,
+  optionMetrics = null,
+  expiry = null,
+  nowMs = Date.now()
+} = {}) {
+  const nifty = finite(niftyPrice);
+  const vix = finite(vixValue);
+  const prev = finite(vixPrevClose);
+  const vixChangePct = vix != null && prev != null && prev > 0 ? round(((vix - prev) / prev) * 100, 2) : null;
+  const hasNifty = nifty != null && nifty > 0;
+  const hasVix = vix != null && vix > 0;
+
+  const straddle = finite(optionMetrics?.impliedMove);
+  const straddle1SigmaPoints = straddle != null && straddle > 0 ? round(0.85 * straddle, 2) : null;
+  const straddle1SigmaPct = straddle1SigmaPoints != null && hasNifty ? round((straddle1SigmaPoints / nifty) * 100, 2) : null;
+  const straddleLower = straddle1SigmaPoints != null && hasNifty ? round(nifty - straddle1SigmaPoints, 2) : null;
+  const straddleUpper = straddle1SigmaPoints != null && hasNifty ? round(nifty + straddle1SigmaPoints, 2) : null;
+
+  const tradingDaysToExpiry = tradingSessionsToExpiry(expiry, nowMs);
+  const putIv = finite(optionMetrics?.atmPutIv) > 0 ? finite(optionMetrics.atmPutIv) : (hasVix ? vix : null);
+  const callIv = finite(optionMetrics?.atmCallIv) > 0 ? finite(optionMetrics.atmCallIv) : (hasVix ? vix : null);
+  const scaleT = tradingDaysToExpiry != null ? Math.sqrt(tradingDaysToExpiry / 252) : null;
+  const skewDownPct = hasNifty && scaleT != null && putIv != null ? round(putIv * scaleT, 2) : null;
+  const skewUpPct = hasNifty && scaleT != null && callIv != null ? round(callIv * scaleT, 2) : null;
+  const skewLower = skewDownPct != null && hasNifty ? round(nifty * (1 - (putIv * scaleT) / 100), 2) : null;
+  const skewUpper = skewUpPct != null && hasNifty ? round(nifty * (1 + (callIv * scaleT) / 100), 2) : null;
+
+  if (!hasNifty || !hasVix) {
+    return {
+      available: false,
+      vix: round(vix, 2),
+      vixPrevClose: round(prev, 2),
+      vixChangePct,
+      vixReceivedAt: vixReceivedAt ?? null,
+      niftyPrice: round(nifty, 2),
+      weeklyMovePct: null,
+      weeklyMovePoints: null,
+      lower: null,
+      upper: null,
+      dailyMovePct: null,
+      dailyMovePoints: null,
+      dailyLower: null,
+      dailyUpper: null,
+      straddle: round(straddle, 2),
+      straddle1SigmaPoints,
+      straddle1SigmaPct,
+      straddleLower,
+      straddleUpper,
+      expiry: expiry ?? null,
+      tradingDaysToExpiry,
+      atmPutIv: putIv,
+      atmCallIv: callIv,
+      skewDownPct,
+      skewUpPct,
+      skewLower,
+      skewUpper,
+      formula: 'Nifty ± (India VIX / √52)%'
+    };
+  }
+  const weeklyMovePct = vix / Math.sqrt(52);
+  const weeklyMovePoints = (nifty * weeklyMovePct) / 100;
+  const dailyMovePct = vix / Math.sqrt(252);
+  const dailyMovePoints = (nifty * dailyMovePct) / 100;
+  return {
+    available: true,
+    vix: round(vix, 2),
+    vixPrevClose: round(prev, 2),
+    vixChangePct,
+    vixReceivedAt: vixReceivedAt ?? null,
+    niftyPrice: round(nifty, 2),
+    weeklyMovePct: round(weeklyMovePct, 2),
+    weeklyMovePoints: round(weeklyMovePoints, 2),
+    lower: round(nifty - weeklyMovePoints, 2),
+    upper: round(nifty + weeklyMovePoints, 2),
+    dailyMovePct: round(dailyMovePct, 2),
+    dailyMovePoints: round(dailyMovePoints, 2),
+    dailyLower: round(nifty - dailyMovePoints, 2),
+    dailyUpper: round(nifty + dailyMovePoints, 2),
+    straddle: round(straddle, 2),
+    straddle1SigmaPoints,
+    straddle1SigmaPct,
+    straddleLower,
+    straddleUpper,
+    expiry: expiry ?? null,
+    tradingDaysToExpiry,
+    atmPutIv: putIv,
+    atmCallIv: callIv,
+    skewDownPct,
+    skewUpPct,
+    skewLower,
+    skewUpper,
+    formula: 'Nifty ± (India VIX / √52)%'
   };
 }
