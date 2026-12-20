@@ -109,7 +109,7 @@ The [generated catalog](SOURCE-INDEX.md#strategies) links each detector to its e
 | Constant Clean Uptrend | Bullish structure, regression fit, directional efficiency and lack of jagged moves. |
 | Ascending Triangle | Flat swing highs and rising lows close to the ceiling. |
 | Double Bottom | Two spaced, similarly priced lows and recovery toward the neckline. |
-| Rounding Bottom | Prior drop, trough location, recovery and rising right-hand side. |
+| Rounding Bottom | Prior drop, trough location, recovery, rising right-hand side and green volume close. |
 | Candlestick Reversal | Bullish candle pattern after pullback or near support with RSI, close position and volume filters. |
 
 When adding a detector, update the emitter, `BUY_STRATEGY_CATALOG`, `STRATEGY_MIN_CLEANLINESS`, the prior-bar set if appropriate, browser category membership and fixtures. Check both direct evaluation and universe selection. The same pattern name in Cash Signals is a separate implementation.

@@ -88,6 +88,20 @@ test('1. Swing — Base Breakout triggers on <=14% 15D base, prev5 vol < avg20, 
     benchmarkReturns: { daily: 0.2, five: 0.5, twenty: 1.5, sixty: 4.0, sixtyThree: 4.0, aboveEma50: true }
   });
   assert.ok(!wideRes.candidates.some((c) => c.strategyKey === 'SWING'), 'Swing must skip if LL5/Low stop > 7% below entry');
+
+  // Weak upper-wick / red close breakout (< 65% CLV or Close <= Open) is rejected by SWING
+  const wickRes = analyzeCashMomentumSnapshot({
+    symbol: 'WICKCO',
+    displayName: 'Wick Co',
+    instrumentKey: 'NSE_EQ|WICKCO',
+    level,
+    quote: {
+      last_price: breakClose,
+      volume: 2_800_000,
+      ohlc: { open: breakClose + 0.5, high: breakClose + 4.0, low: breakClose - 1.0, close: level.previousClose }
+    }
+  });
+  assert.ok(!wickRes.candidates.some((c) => c.strategyKey === 'SWING'), 'Swing must reject faded upper-wick / red closes');
 });
 
 test('2. BTST — Strong Close triggers on >=3% gain, RVOL >= 1.5x, top 25% close (CLV >= 75%) and rejects weak <3% pokes', () => {

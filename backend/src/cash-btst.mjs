@@ -452,10 +452,11 @@ function analyzeFromLevels({
   const candidates = [];
 
   if (commonOk) {
-    // 1. Swing: 15-session base breakout (<= 14% base width; stop: LL5 / signal low, max 7% stop distance)
+    // 1. Swing: 15-session base breakout (<= 14% base width, green close in top 35% of range; stop: LL5 / signal low, max 7% stop distance)
     const swingBaseOk = level.baseRange15Pct != null && level.baseRange15Pct <= 14
       && level.prevFiveAvgVol != null && avgVol20 != null && level.prevFiveAvgVol < avgVol20
       && level.priorFifteenHigh != null && latest.close > level.priorFifteenHigh
+      && latest.close > latest.open && closePosition >= 65
       && relativeVolume != null && relativeVolume >= 1.5;
 
     if (swingBaseOk) {
@@ -485,7 +486,7 @@ function analyzeFromLevels({
           atr14,
           rsi14,
           extEma20,
-          checks: ['15D Base <= 14%', 'Prev 5D Vol < Avg20', 'Close > HH15 & RVOL >= 1.5x', 'Stop <= 7% (LL5/Low)', 'Close > EMA50 > EMA200'],
+          checks: ['15D Base <= 14%', 'Prev 5D Vol < Avg20', 'Close > HH15 · Green CLV >= 65% · RVOL >= 1.5x', 'Stop <= 7% (LL5/Low)', 'Close > EMA50 > EMA200'],
           reason: `${round(level.baseRange15Pct, 1)}% 15D base break > ${round(level.priorFifteenHigh)} on ${round(relativeVolume)}x vol`,
           metricsExtra: { breakoutLevel: round(level.priorFifteenHigh), baseRange15Pct: level.baseRange15Pct, stopLoss: round(swingStop), riskPct: round(swingRiskPct, 2) }
         });

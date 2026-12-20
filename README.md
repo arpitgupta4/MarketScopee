@@ -134,7 +134,7 @@ MarketScope
 
 1. **Swing — Base Breakout (`CASH_SWING_CONSOLIDATION`)**
    - Prior 15-session range tightness `(HH15 - LL15) / LL15 <= 14%` with `Prev 5D Avg Volume < 20D Avg Volume`.
-   - Breakout: `Close > Prior 15D High` on `RVOL >= 1.5x`; stop `min(LL5, Today Low)` skipped if `> 7%`.
+   - Breakout: Green close `> Prior 15D High` in top 35% of range (`CLV >= 65%`) on `RVOL >= 1.5x`; stop `min(LL5, Today Low)` skipped if `> 7%`.
 2. **BTST — Strong Close (`CASH_BTST_BREAKOUT`)**
    - Strong close thrust: `Daily Gain >= +3.0%`, `RVOL >= 1.5x`, and close in top 25% of range (`CLV >= 75%`), with bonus weight on `HH10` / VWAP break.
 3. **Pullback Buy — EMA Dip & Retest (`CASH_EMA_PULLBACK`)**

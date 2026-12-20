@@ -1257,7 +1257,7 @@ export function evaluateDailyStrategies(instrument, candles, {
     const rightAvg = mean(bowlWin.slice(-10).map((c) => c.close)) ?? 0;
     if (priorDrop >= 16 && barsSinceBot >= 10 && offBottom >= 6 && offBottom <= 48 && rightAvg > midAvg * 1.03
       && ema20 != null && ema50 != null && last.close > ema20 && ema20 >= ema50 * 0.985 && (ema20_5d == null || ema20 > ema20_5d)
-      && rsi14 != null && rsi14 >= 50 && rsi14 <= 74 && clv >= 55) {
+      && rsi14 != null && rsi14 >= 50 && rsi14 <= 74 && isGreen && clv >= 65 && (rvol ?? 0) >= 1.15) {
       pushMatch({
         strategyKey: 'ROUNDING_BOTTOM',
         strategy: 'Rounding Bottom Uptrend',
