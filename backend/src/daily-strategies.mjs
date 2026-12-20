@@ -276,20 +276,14 @@ export function evaluateDailyStrategies(instrument, candles, {
   const d60 = ext60.hh > 0 ? ((ext60.hh - last.close) / ext60.hh) * 100 : null;
   const d252 = ext252.hh > 0 ? ((ext252.hh - last.close) / ext252.hh) * 100 : null;
 
-  const benchCloses = benchmarkCandles.map((c) => c.close).filter(Number.isFinite);
-  const benchR20 = returnN(benchCloses, 20);
-  const benchR40 = returnN(benchCloses, 40);
-  const benchR60 = returnN(benchCloses, 60);
-  const benchR120 = returnN(benchCloses, 120);
-
-  const rs20 = r20 != null && benchR20 != null ? r20 - benchR20 : null;
-  const rs40 = r40 != null && benchR40 != null ? r40 - benchR40 : null;
-  const rs60 = r60 != null && benchR60 != null ? r60 - benchR60 : null;
-  const rs120 = r120 != null && benchR120 != null ? r120 - benchR120 : null;
+  const rs20 = r20;
+  const rs40 = r40;
+  const rs60 = r60;
+  const rs120 = r120;
 
   const sectorKey = String(instrument.sector || instrument.business_theme || instrument.businessTheme || 'General').trim();
   const sStat = universeContext?.sectorStats?.get(sectorKey) ?? null;
-  const srs20 = r20 != null && sStat?.ret20 != null ? r20 - sStat.ret20 : rs20;
+  const srs20 = r20 != null && sStat?.ret20 != null ? r20 - sStat.ret20 : r20;
 
   const chandelierStop = atr22 != null && ext22High(clean, 22) != null
     ? ext22High(clean, 22) - 3 * atr22
@@ -458,23 +452,15 @@ export function evaluateDailyStrategies(instrument, candles, {
   }
 
   // =========================================================================
-  // 2. RELATIVE STRENGTH NEW HIGH (Early leadership)
+  // 2. RELATIVE STRENGTH NEW HIGH (Pure Universe / Sector Momentum Leader)
   // =========================================================================
-  if (benchCloses.length >= 62 && n >= 62 && ema20 != null && ema50 != null) {
-    const kLen = Math.min(61, n, benchCloses.length);
-    const rsLineArr = [];
-    for (let i = 0; i < kLen; i += 1) {
-      const sc = closes[n - kLen + i];
-      const bc = benchCloses[benchCloses.length - kLen + i];
-      rsLineArr.push(bc > 0 ? sc / bc : 0);
-    }
-    const rsLineNow = rsLineArr.at(-1);
-    const prevRsHigh60 = Math.max(...rsLineArr.slice(0, -1));
-    const rsOk = rsLineNow > prevRsHigh60 && last.close < ext60.hh && last.close >= ext60.hh * 0.95
+  if (n >= 62 && ema20 != null && ema50 != null && ext60.hh != null) {
+    const rsOk = last.close < ext60.hh && last.close >= ext60.hh * 0.95
       && last.close > ema20 && ema20 > ema50 && aboveLongMa
-      && (rs20 ?? -99) >= 5 && (rs60 ?? -99) >= 10 && (srs20 ?? -99) >= 3
+      && (r20 ?? -99) >= 4 && (r60 ?? -99) >= 10 && (srs20 ?? r20 ?? 0) >= 0
       && (vdu ?? 9) <= 0.90 && (atr5Over20Prev ?? atr5Over20 ?? 9) <= 0.90;
-    const rsTrigger = rsLineArr.at(-2) >= prevRsHigh60 && last.close > ext60.hh && (rvol ?? 0) >= 1.40 && clv >= 70;
+    const rsTrigger = last.close > ext60.hh && (rvol ?? 0) >= 1.40 && clv >= 70
+      && last.close > ema20 && ema20 > ema50 && (r60 ?? -99) >= 10;
     if (rsOk || rsTrigger) {
       pushMatch({
         strategyKey: 'RS_NEW_HIGH',
@@ -486,14 +472,16 @@ export function evaluateDailyStrategies(instrument, candles, {
         pivot: ext60.hh,
         stopLoss: ext10.ll - 0.25 * (atr14 ?? 0),
         structuralTarget: ext60.hh * 1.12,
-        patternQuality: clamp(((rs20 ?? 5) / 15) * 0.5 + ((1 - (vdu ?? 0.9)) / 0.4) * 0.5, 0.4, 1),
-        patternLabel: rsTrigger ? 'RS-Led Price Breakout' : 'RS Line New 60D High',
+        patternQuality: clamp(((r20 ?? 5) / 15) * 0.5 + ((1 - (vdu ?? 0.9)) / 0.4) * 0.5, 0.4, 1),
+        patternLabel: rsTrigger ? 'Momentum-Led Breakout' : 'Tight Momentum Leader',
         checks: [
-          { pass: rsLineNow > prevRsHigh60, label: 'RS Line > 60D high ahead of price' },
-          { pass: true, label: `RS20 ${round(rs20, 1)}% · RS60 ${round(rs60, 1)}% · Sector RS ${round(srs20, 1)}%` },
-          { pass: rsTrigger, label: rsTrigger ? `Cleared ${round(ext60.hh)} resistance` : `Frozen resistance ${round(ext60.hh)}` }
+          { pass: (r60 ?? 0) >= 10, label: `60D gain ${round(r60, 1)}% · 20D gain ${round(r20, 1)}%` },
+          { pass: true, label: `Sector RS ${round(srs20, 1)}% · VDU ${round(vdu)}` },
+          { pass: rsTrigger, label: rsTrigger ? `Cleared ${round(ext60.hh)} resistance on ${round(rvol)}x` : `Coiled within 5% of ${round(ext60.hh)}` }
         ],
-        note: `RS Line hit new 60D high while price sits within 5% of ${round(ext60.hh)} resistance.`
+        note: rsTrigger
+          ? `Momentum leader breaking 60D resistance (${round(ext60.hh)}) on ${round(rvol)}x volume.`
+          : `Coiled within 5% of ${round(ext60.hh)} resistance with strong 60D leadership.`
       });
     }
   }

@@ -93,21 +93,7 @@ function dailyPctReturns(closes) {
 /**
  * Computes broad-market regime, sector rotation rankings, and cross-sectional momentum percentiles.
  */
-export function computeUniverseContext({ instruments = [], candlesByKey = new Map(), benchmarkCandles = [] }) {
-  const benchCloses = benchmarkCandles.map((c) => c.close).filter(Number.isFinite);
-  const bClose = benchCloses.at(-1) ?? null;
-  const bEma20 = emaSeries(benchCloses, 20).at(-1);
-  const bEma50 = emaSeries(benchCloses, 50).at(-1);
-  const bEma200 = emaSeries(benchCloses, 200).at(-1);
-
-  const benchReturns = {
-    r5: returnN(benchCloses, 5),
-    r20: returnN(benchCloses, 20),
-    r40: returnN(benchCloses, 40),
-    r60: returnN(benchCloses, 60),
-    r120: returnN(benchCloses, 120)
-  };
-
+export function computeUniverseContext({ instruments = [], candlesByKey = new Map() }) {
   let eligibleCount = 0;
   let aboveEma50Count = 0;
   const rs20Map = new Map();
@@ -139,10 +125,8 @@ export function computeUniverseContext({ instruments = [], candlesByKey = new Ma
     const r126 = closes.length > 126 ? returnN(closes, 126) : returnN(closes, Math.min(60, closes.length - 1));
     const r252 = closes.length > 252 ? returnN(closes, 252) : r126;
 
-    const rs20 = r20 != null && benchReturns.r20 != null ? r20 - benchReturns.r20 : r20;
-    const rs60 = r60 != null && benchReturns.r60 != null ? r60 - benchReturns.r60 : r60;
-    if (rs20 != null) rs20Map.set(inst.symbol, rs20);
-    if (rs60 != null) rs60Map.set(inst.symbol, rs60);
+    if (r20 != null) rs20Map.set(inst.symbol, r20);
+    if (r60 != null) rs60Map.set(inst.symbol, r60);
 
     const rets6 = dailyPctReturns(closes.slice(-Math.min(127, closes.length)));
     const rets12 = dailyPctReturns(closes.slice(-Math.min(253, closes.length)));
@@ -163,7 +147,7 @@ export function computeUniverseContext({ instruments = [], candlesByKey = new Ma
     if (r20 != null) sb.r20.push(r20);
     if (r60 != null) sb.r60.push(r60);
 
-    stockIndicatorsByKey.set(key, { r5, r20, r60, rs20, rs60, sector });
+    stockIndicatorsByKey.set(key, { r5, r20, r60, rs20: r20, rs60: r60, sector });
   }
 
   // Compute volatility-adjusted momentum Z-scores across universe
@@ -182,26 +166,23 @@ export function computeUniverseContext({ instruments = [], candlesByKey = new Ma
   const rs60Pct = percentileRankMap(rs60Map);
   const momPct = percentileRankMap(momComposite);
 
-  // Compute Sector scores & percentiles
+  // Compute Sector scores & percentiles using sector internal returns & breadth (no Nifty dependency)
   const sectorRawScore = new Map();
   const sectorStats = new Map();
   for (const [sector, b] of sectorBuckets.entries()) {
     const ret5 = mean(b.r5) ?? 0;
     const ret20 = mean(b.r20) ?? 0;
     const ret60 = mean(b.r60) ?? 0;
-    const sRs5 = benchReturns.r5 != null ? ret5 - benchReturns.r5 : ret5;
-    const sRs20 = benchReturns.r20 != null ? ret20 - benchReturns.r20 : ret20;
-    const sRs60 = benchReturns.r60 != null ? ret60 - benchReturns.r60 : ret60;
-    const score = 0.20 * sRs5 + 0.35 * sRs20 + 0.45 * sRs60;
+    const score = 0.20 * ret5 + 0.35 * ret20 + 0.45 * ret60;
     const breadth50 = b.total > 0 ? (b.above50 / b.total) * 100 : 0;
     const breadth50_10d = b.total > 0 ? (b.above50_10d / b.total) * 100 : 0;
     sectorRawScore.set(sector, score);
     sectorStats.set(sector, {
       sector,
       stockCount: b.total,
-      rs5: round(sRs5),
-      rs20: round(sRs20),
-      rs60: round(sRs60),
+      rs5: round(ret5),
+      rs20: round(ret20),
+      rs60: round(ret60),
       score: round(score),
       breadth50: round(breadth50, 1),
       breadth50_10d: round(breadth50_10d, 1),
@@ -214,22 +195,15 @@ export function computeUniverseContext({ instruments = [], candlesByKey = new Ma
   }
 
   const marketBreadth50 = eligibleCount > 0 ? round((aboveEma50Count / eligibleCount) * 100, 1) : 50;
+  const marketScore = marketBreadth50 >= 60 ? 10 : marketBreadth50 >= 50 ? 8 : marketBreadth50 >= 40 ? 6 : marketBreadth50 >= 30 ? 4 : 2;
   const marketChecks = {
-    aboveEma20: bClose != null && bEma20 != null && bClose > bEma20,
-    aboveEma50: bClose != null && bEma50 != null && bClose > bEma50,
-    aboveEma200: bClose != null && bEma200 != null && bClose > bEma200,
-    ema20Above50: bEma20 != null && bEma50 != null && bEma20 > bEma50,
-    breadthOk: marketBreadth50 >= 55
+    breadthStrong: marketBreadth50 >= 60,
+    breadthOk: marketBreadth50 >= 50
   };
-  const marketScore = (marketChecks.aboveEma20 ? 2 : 0)
-    + (marketChecks.aboveEma50 ? 2 : 0)
-    + (marketChecks.aboveEma200 ? 2 : 0)
-    + (marketChecks.ema20Above50 ? 2 : 0)
-    + (marketChecks.breadthOk ? 2 : 0);
 
   return {
-    benchmarkCloses: benchCloses,
-    benchReturns,
+    benchmarkCloses: [],
+    benchReturns: null,
     marketBreadth50,
     marketChecks,
     marketScore,

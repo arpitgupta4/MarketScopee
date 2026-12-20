@@ -41,7 +41,7 @@ flowchart TD
 
 **Baseline.** [cash-signal-scanner.mjs](../backend/src/cash-signal-scanner.mjs) reuses JSON if the history date and required fields match. `ensureLevels` reads up to 120 stock bars or 240 benchmark bars. [buildCashMomentumLevels](../backend/src/cash-btst.mjs) normally needs 60 clean candles. The fast scan requires prepared levels and requests bulk quotes for those keys plus NIFTY. It does no per-stock history download. If trade date or price/high/low matches the last settled bar, the scanner can rebuild excluding that bar to avoid counting it twice.
 
-**Context.** `istSessionFraction` uses elapsed time in a 375-minute weekday session with a 0.15 floor and returns 1 outside the window. Volume is projected by session progress. Exchange VWAP falls back to the mean of high, low and close. Relative performance uses NIFTY when available. Sector rank uses the group average of 35% five-session and 65% twenty-session relative performance. Market points use NIFTY versus EMA20/50/200, EMA20 versus EMA50 and the share of stocks above EMA50.
+**Context.** `istSessionFraction` uses elapsed time in a 375-minute weekday session with a 0.15 floor and returns 1 outside the window. Volume is projected by session progress. Exchange VWAP falls back to the mean of high, low and close. Cash signals evaluate stock-level price/volume structure and sector breadth independently of Nifty benchmark correlation. Sector rank uses the group average of 35% five-session and 65% twenty-session stock returns. Market points come from the share of universe stocks above EMA50.
 
 **Candidate gates.** Defaults require price ≥ ₹40, median twenty-session turnover ≥ ₹10 crore, daily gain ≤ 6.5% and five-session gain ≤ 15%. The optional earnings exclusion input is not populated by the production scanner. The code flags a results check. These are key checks in addition to common filters and penalties.
 
@@ -67,7 +67,7 @@ For a metric change, follow `buildCashMomentumLevels → hasFreshLevelShape → 
 
 ## Intraday cash
 
-[runCashIntradayScan](../backend/src/server.mjs) takes prior quotes before ingesting the next full snapshot. It loads mapped levels and resolves benchmark change from NIFTY LTP, stored values or prior daily close. [cash-intraday.mjs](../backend/src/cash-intraday.mjs) uses two stages.
+[runCashIntradayScan](../backend/src/server.mjs) takes prior quotes before ingesting the next full snapshot. It loads mapped levels and screens stocks independently of Nifty benchmark correlation. [cash-intraday.mjs](../backend/src/cash-intraday.mjs) uses two stages.
 
 1. `analyzeCashIntradayQuote` requires usable OHLC and price. It checks turnover, projected relative volume, distance to extremes and VWAP, range position, relative change, previous quote age and book pressure. Defaults include ₹2 crore median turnover when a baseline exists, ₹5 crore traded value, range ≥1.3% and absolute change ≤11%. A recent prior sample can be up to 25 minutes old. Candidate keys are `HOD_BREAKOUT`, `SUDDEN_PUMP`, `VWAP_PULLBACK` and short `LOD_BREAKDOWN`. Ranking combines checks, volume, liquidity, close position, relative change and burst bonus.
 2. `scanCashIntradayUniverse` shortlists up to 32 including up to nine shorts. Up to 16 workers retrieve five-minute bars. `analyzeFiveMinuteCandles` uses the first three bars for opening range, EMA9/20, RSI, volume spike, recent returns, compression, VWAP and reference levels. `enrichCandidateWithFiveMinute` can adjust score and upgrade a setup to Sudden Pump. Failed requests retain the first-stage result. Re-sort by rank then traded value and persist up to 25. `saveCashIntraday` replaces rows transactionally. `cash_intraday_meta` is a separate write.
@@ -77,7 +77,7 @@ For a metric change, follow `buildCashMomentumLevels → hasFreshLevelShape → 
 The Strategies page is a buy-only pattern library. It uses `listMappedUniverse` and all available daily series. A live blend uses quote OHLC timestamps to replace the matching last bar or append a newer one in memory. A stale quote cannot append an earlier day.
 
 - [strategy-indicators.mjs](../backend/src/strategy-indicators.mjs) implements moving averages, Wilder RSI/ATR, MACD, Bollinger and Keltner bands, directional efficiency, regression, quadratic fitting, swing points and prior extremes. Composite cleanliness uses 30% of the 10-bar score, 45% of 20 and 25% of 40 for series of at least 20 bars. Cleanliness alone conveys no direction.
-- [strategy-scoring.mjs](../backend/src/strategy-scoring.mjs) builds 20/60-session relative strength percentiles, risk-adjusted momentum and sector statistics. Sector score weights 5/20/60-session relative returns 20/35/45%. Market context includes benchmark trend and breadth above EMA50. Context is computed before individual pattern eligibility.
+- [strategy-scoring.mjs](../backend/src/strategy-scoring.mjs) builds 20/60-session stock return percentiles, risk-adjusted momentum and sector statistics. Sector score weights 5/20/60-session internal sector returns 20/35/45%. Market context uses universe breadth above EMA50 (no Nifty benchmark correlation). Context is computed before individual pattern eligibility.
 - `checkUniversalEligibility` requires 65 sessions, or 252 in strict mode. Price must be at least ₹20. It rejects gains above 12%, zero-volume days in the prior 20, insufficient turnover or volume, repeated flat price locks and ATR percentages outside 0.7–11% (strict 1–8%). The HTTP turnover floor is ₹10 crore even though the standalone function's default is lower.
 - [daily-strategies.mjs](../backend/src/daily-strategies.mjs) builds a shared snapshot and runs each detector. `pushMatch` chooses prior-bar cleanliness for selected confirmed breakouts and current cleanliness otherwise. Without universe context the standalone evaluator uses `fallbackScoreCandidate`. The scanner uses the full context.
 - Score maxima are relative strength 15, volume 15, pattern 20, trend 10, cleanliness 10, sector 10, market 5 and entry 15. Entry uses structural reward/risk and distance from pivot. Levels include stop, targets at 1.5, 2.5 and 4 times risk, structural target and chandelier stop.
@@ -91,7 +91,7 @@ The [generated catalog](SOURCE-INDEX.md#strategies) links each detector to its e
 | Detector | Distinguishing input or test |
 | --- | --- |
 | Advanced VCP | Successive contracting swing waves, ATR contraction, volume dry-up and a tight range near breakout. |
-| RS New High | Stock-to-benchmark relative series and leadership ahead of or alongside price strength. |
+| RS New High | Pure stock/sector 20D/60D momentum leadership coiling near its 60D high or breaking out on volume. |
 | Stage 2 Breakout | Long moving-average alignment and slope, prior high and participation. |
 | EMA20 Low-Vol Pullback | Ordered short EMAs, controlled retracement toward EMA20, drying volume and trigger. |
 | Breakout Retest | Strong earlier breakout, quieter return toward pivot and retention of support. |

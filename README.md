@@ -128,8 +128,7 @@ MarketScope
 - **Common Filters:**
   - Price `>= ₹50` and 20D avg daily turnover `>= ₹10 Cr`.
   - Stage-2 alignment: `Close > EMA50 > EMA200`.
-  - Relative Strength leader: `63D Return - Nifty 63D Return >= +10%`.
-  - Market regime filter: `Nifty 50 > Nifty EMA50` (stays in cash during Nifty pullbacks below 50EMA).
+  - Pure stock momentum & price structure (no Nifty correlation / Nifty regime dependency).
   - Not overextended: `Close <= 1.10 * EMA20` and `Daily Gain < 8%`.
   - Portfolio rules: Minimum `rankScore >= 50`; overlap resolved as **`Swing > BTST > Pullback`**; 14-day per-`(symbol, strategy)` cooldown during historical backtest.
 
@@ -143,7 +142,7 @@ MarketScope
 
 ### B. Intraday Cash — 15-Min ORB Breakout (`backend/src/cash-intraday.mjs`)
 
-- **Universe (`Long-Only`):** `LTP >= ₹100`, 20D avg/median turnover `>= ₹100 Cr`, `ADR >= 2.8%`, `Close > EMA50`, opening gap `+0.5%` to `+4.0%`, `LTP > VWAP`, outperforming Nifty.
+- **Universe (`Long-Only`):** `LTP >= ₹100`, 20D avg/median turnover `>= ₹100 Cr`, `ADR >= 2.8%`, `Close > EMA50`, opening gap `+0.5%` to `+4.0%`, `LTP > VWAP` (no Nifty correlation gate).
 - **15m ORB Window (`09:30–10:45 IST`):** `ORH`/`ORL` set from `09:15–09:30` (three 5m candles). Triggers when a 5m bar closes `> ORH` and `> VWAP` on `>= 2.0×` median 5m volume; breakouts after `10:45 IST` are rejected.
 - **Risk & Exits:** Stop at closer of `ORB Low` or `VWAP` (`<= 1.5%` max distance); scale out `1/3` at `+2.0%`, `1/3` at `+3.5%`, trail `1/3` under prior 5m low; flags 45-min `< +0.75%` stalls; 5-pt score (`News`, `Gap > Prev High`, `Sector >55% > VWAP`, `>= 2.5× Vol`, `>= 90% of 52W High`).
 
@@ -154,7 +153,7 @@ MarketScope
 
 ### D. Daily Strategies — 21 Buy-Side Detectors (`backend/src/daily-strategies.mjs`)
 
-- **Eligibility & Cleanliness (`0–100`):** `>= 65` daily bars (`>= 252` Strict), `Price >= ₹20`, `Turnover >= ₹10 Cr`. Cleanliness weights `0.30*C10 + 0.45*C20 + 0.25*C40` (`Cn = 45*R² + 35*Efficiency + max(0, 20 - SpikePenalty)`), enforcing `BullishTrend` and strategy-specific floors (`35%–70%`).
+- **Eligibility & Cleanliness (`0–100`):** `>= 65` daily bars (`>= 252` Strict), `Price >= ₹20`, `Turnover >= ₹10 Cr`. Cleanliness weights `0.30*C10 + 0.45*C20 + 0.25*C40` (`Cn = 45*R² + 35*Efficiency + max(0, 20 - SpikePenalty)`), enforcing `BullishTrend` and strategy-specific floors (`35%–70%`). Cross-sectional RS, sector breadth, and market breadth are computed purely across the stock universe without Nifty benchmark subtraction.
 - **100-Pt Score:** `RS (15) + Volume (15) + Pattern (20) + Trend (10) + Cleanliness (10) + Sector (10) + Market (5) + Entry/Risk (15) - Penalties`.
 - **21 Patterns:** `Advanced VCP`, `Enhanced Darvas Box`, `Tight Close Accumulation`, `BB–Keltner Squeeze`, `Rounding Bottom Uptrend`, `Ascending Triangle`, `Double Bottom`, `RS New High`, `Stage 2 Breakout`, `Pocket Pivot Accumulation`, `Power Play / High Tight Flag`, `Advanced Cup & Handle`, `High-Volume Gap Continuation`, `Sector Rotation Leader`, `All-Time High Breakout`, `Constant Clean Uptrend`, `EMA20 Low-Volume Pullback`, `Breakout Retest`, `Undercut and Rally`, `Failed Breakdown Reclaim`, and `Candlestick Reversal`.
 

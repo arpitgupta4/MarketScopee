@@ -20,7 +20,7 @@ const strongLevel = {
   high252: 530
 };
 
-test('15m ORB Stage 1 qualifies ₹100+, ₹100Cr+, ≥2.8% ADR, uptrend, 0.5–4% gap-up above VWAP & Nifty', () => {
+test('15m ORB Stage 1 qualifies ₹100+, ₹100Cr+, ≥2.8% ADR, uptrend, 0.5–4% gap-up above VWAP independently of Nifty', () => {
   const pass = analyzeCashIntradayQuote({
     symbol: 'ORBCO',
     displayName: 'ORB Leaders Ltd',
@@ -48,6 +48,25 @@ test('15m ORB Stage 1 qualifies ₹100+, ₹100Cr+, ≥2.8% ADR, uptrend, 0.5–
   assert.equal(pass.metrics.gapAbovePrevHigh, true);
   assert.equal(pass.score, 5);
   assert.equal(pass.tier, 'TRADE_READY');
+
+  // Qualifies even when Nifty gain exceeds stock gain and Nifty is below VWAP
+  const niftyIndependent = analyzeCashIntradayQuote({
+    symbol: 'ORBCO2',
+    displayName: 'ORB Independent Ltd',
+    instrumentKey: 'NSE_EQ|ORBCO2',
+    quote: {
+      last_price: 516,
+      prev_close_price: 500,
+      average_price: 511,
+      volume: 1_800_000,
+      ohlc: { open: 508, high: 517, low: 507, close: 516 }
+    },
+    level: strongLevel,
+    benchmarkChange: 4.5,
+    marketAboveVwap: false,
+    sessionFraction: 0.25
+  });
+  assert.equal(niftyIndependent.eligible, true);
 
   // Rejects illiquid (<₹100 Cr), low-price (<₹100), low-ADR, or gap > 4%
   const illiquid = analyzeCashIntradayQuote({

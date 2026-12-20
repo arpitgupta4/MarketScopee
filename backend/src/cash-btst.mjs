@@ -41,7 +41,6 @@ export const CASH_STRATEGY_PRIORITY = {
 
 const MIN_STOCK_PRICE = Number(process.env.CASH_SIGNAL_MIN_PRICE ?? 50);
 const MIN_AVG_TURNOVER = Number(process.env.CASH_SIGNAL_MIN_AVG_TURNOVER ?? 100_000_000); // ₹10 Cr
-const MIN_RS63_OUTPERFORMANCE = 10.0;
 const MIN_PULLBACK_CLEANLINESS = 50;
 const MAX_EMA20_EXT_RATIO = 1.10;
 const MAX_DAILY_GAIN_PCT = 8.0;
@@ -414,13 +413,6 @@ function analyzeFromLevels({
   const liveCloses = Array.isArray(level.recentCloses) ? [...level.recentCloses, latest.close] : [];
   const rsi14 = liveCloses.length > 15 ? rsiSeries(liveCloses, 14).at(-1) : null;
 
-  const relativeFive = benchmarkReturns?.five == null || fiveDayReturn == null ? fiveDayReturn : fiveDayReturn - benchmarkReturns.five;
-  const relativeTwenty = benchmarkReturns?.twenty == null || twentyDayReturn == null ? twentyDayReturn : twentyDayReturn - benchmarkReturns.twenty;
-  const relativeSixty = benchmarkReturns?.sixty == null || sixtyDayReturn == null ? sixtyDayReturn : sixtyDayReturn - benchmarkReturns.sixty;
-  const relativeSixtyThree = benchmarkReturns?.sixtyThree != null && sixtyThreeDayReturn != null
-    ? sixtyThreeDayReturn - benchmarkReturns.sixtyThree
-    : null;
-
   // Compute multi-horizon Cleanliness (pre-breakout on recentBars + live including today's candle)
   const barsForClean = (level.recentBars ?? []).map((b) => ({
     open: b.open ?? b.o,
@@ -436,34 +428,26 @@ function analyzeFromLevels({
   const marketQuality = clamp((marketScore ?? 6) / 10, 0, 1);
   const candleQuality = clip01((closePosition - 50) / 40);
 
-  // Common filters across all 3 strategies
+  // Common filters across all 3 strategies (independent of Nifty benchmark)
   const priceOk = latest.close >= MIN_STOCK_PRICE;
   const turnoverOk = avgTurnover20 != null && avgTurnover20 >= MIN_AVG_TURNOVER;
   const stage2Ok = level.ema200 != null
     ? (latest.close > ema50 && ema50 > level.ema200)
     : (level.ema50_20dAgo != null ? (latest.close > ema50 && ema50 >= level.ema50_20dAgo) : latest.close > ema50);
-  const rs63Ok = relativeSixtyThree != null
-    ? relativeSixtyThree >= MIN_RS63_OUTPERFORMANCE
-    : (relativeSixty != null ? relativeSixty >= MIN_RS63_OUTPERFORMANCE : ((relativeTwenty ?? 0) >= 5));
-  const regimeOk = benchmarkReturns?.aboveEma50 !== false;
   const notExtendedOk = ema20 > 0 && latest.close <= MAX_EMA20_EXT_RATIO * ema20
     && dailyGain != null && dailyGain < MAX_DAILY_GAIN_PCT;
   const notBlockedByResults = !earningsExclusionSymbols?.has?.(symbol);
-  const commonOk = priceOk && turnoverOk && stage2Ok && rs63Ok && regimeOk && notExtendedOk && notBlockedByResults;
+  const commonOk = priceOk && turnoverOk && stage2Ok && notExtendedOk && notBlockedByResults;
 
   const riskFlags = [
     ...(priceOk ? [] : [`Price below ₹${MIN_STOCK_PRICE}`]),
     ...(turnoverOk ? [] : ['20D avg turnover below ₹10 Cr']),
     ...(stage2Ok ? [] : ['Not aligned Close > EMA50 > EMA200']),
-    ...(rs63Ok ? [] : [`63D RS below +${MIN_RS63_OUTPERFORMANCE}% vs Nifty`]),
-    ...(regimeOk ? [] : ['Nifty below 50DMA — risk-off regime']),
     ...(notExtendedOk ? [] : ['Overextended (>1.10× EMA20 or >=8% day gain)']),
     ...(notBlockedByResults ? [] : ['Upcoming results inside holding period'])
   ];
 
-  const rsLeader = relativeSixtyThree != null
-    ? clip01(relativeSixtyThree / 20)
-    : (relativeSixty != null ? clip01(relativeSixty / 20) : clip01((relativeTwenty ?? 0) / 10));
+  const rsLeader = clip01((sixtyThreeDayReturn ?? sixtyDayReturn ?? twentyDayReturn ?? 0) / 25);
 
   const candidates = [];
 
@@ -487,7 +471,7 @@ function analyzeFromLevels({
         const cand = buildStrategyCandidate({
           strategyKey: 'SWING',
           holdingPeriod: 'Half +2R · Trail EMA10 (10D check / 40D cap)',
-          rsScore: 0.65 * rsLeader + 0.35 * clip01((relativeTwenty ?? 0) / 12),
+          rsScore: 0.65 * rsLeader + 0.35 * clip01((twentyDayReturn ?? 0) / 15),
           volQuality: clip01((relativeVolume - 1.2) / 1.3),
           candleQuality,
           chartQuality: swingChartQual,
@@ -501,7 +485,7 @@ function analyzeFromLevels({
           atr14,
           rsi14,
           extEma20,
-          checks: ['15D Base <= 14%', 'Prev 5D Vol < Avg20', 'Close > HH15 & RVOL >= 1.5x', 'Stop <= 7% (LL5/Low)', 'RS63 >= +10% & Close > EMA50 > EMA200'],
+          checks: ['15D Base <= 14%', 'Prev 5D Vol < Avg20', 'Close > HH15 & RVOL >= 1.5x', 'Stop <= 7% (LL5/Low)', 'Close > EMA50 > EMA200'],
           reason: `${round(level.baseRange15Pct, 1)}% 15D base break > ${round(level.priorFifteenHigh)} on ${round(relativeVolume)}x vol`,
           metricsExtra: { breakoutLevel: round(level.priorFifteenHigh), baseRange15Pct: level.baseRange15Pct, stopLoss: round(swingStop), riskPct: round(swingRiskPct, 2) }
         });
@@ -525,7 +509,7 @@ function analyzeFromLevels({
       const cand = buildStrategyCandidate({
         strategyKey: 'BTST',
         holdingPeriod: 'Next open OR Swing hold (+10% target / -7% SL)',
-        rsScore: 0.60 * rsLeader + 0.40 * clip01((relativeFive ?? 0) / 6),
+        rsScore: 0.60 * rsLeader + 0.40 * clip01((fiveDayReturn ?? 0) / 8),
         volQuality: clip01((relativeVolume - 1.2) / 1.3),
         candleQuality: clip01((closePosition - 60) / 35),
         chartQuality: preCleanObj.score / 100,
@@ -539,7 +523,7 @@ function analyzeFromLevels({
         atr14,
         rsi14,
         extEma20,
-        checks: ['Gain >= 3% (Strong Thrust)', 'RVOL >= 1.5x', 'Top 25% Close (CLV >= 75%)', 'RS63 >= +10% & Close <= 1.10x EMA20'],
+        checks: ['Gain >= 3% (Strong Thrust)', 'RVOL >= 1.5x', 'Top 25% Close (CLV >= 75%)', 'Close > EMA50 > EMA200 & <= 1.10x EMA20'],
         reason: `Strong close (${Math.round(closePosition)}% range, ${round(relativeVolume)}x vol, +${round(dailyGain, 2)}%)`,
         metricsExtra: { breakoutLevel: round(level.priorTenHigh), vwap: round(latest.vwap), vwapSource: latest.vwapSource, stopLoss: round(btstStop) }
       });
@@ -557,7 +541,7 @@ function analyzeFromLevels({
       const cand = buildStrategyCandidate({
         strategyKey: 'TREND',
         holdingPeriod: 'Half +1.5R · Trail EMA20 (15D time / 30D cap)',
-        rsScore: 0.60 * rsLeader + 0.40 * clip01((relativeTwenty ?? 0) / 12),
+        rsScore: 0.60 * rsLeader + 0.40 * clip01((twentyDayReturn ?? 0) / 15),
         volQuality: clip01((1.05 - pullSetup.volDryRatio) / 0.45),
         candleQuality,
         chartQuality: liveCleanObj.score / 100,
@@ -571,7 +555,7 @@ function analyzeFromLevels({
         atr14,
         rsi14,
         extEma20,
-        checks: ['EMA20 > EMA50 & Rising 10D & Clean >= 50', '5D Low 3–8% off HH10 & <= 1.015× EMA20', 'Pullback Vol < Avg20 & Stop <= 7%', 'Close > PrevHigh & Open & RS63 >= +10%'],
+        checks: ['EMA20 > EMA50 & Rising 10D & Clean >= 50', '5D Low 3–8% off HH10 & <= 1.015× EMA20', 'Pullback Vol < Avg20 & Stop <= 7%', 'Close > PrevHigh & Open'],
         reason: pullSetup.triggerLabel,
         metricsExtra: { pullbackPct: pullSetup.pullbackPct, breakoutLevel: pullSetup.hh10, stopLoss: pullSetup.pullbackLow, riskPct: pullSetup.riskPct }
       });
@@ -594,10 +578,10 @@ function analyzeFromLevels({
     breakoutLevel: best?.metricsExtra?.breakoutLevel ?? round(level.priorTenHigh),
     volumeRatio: round(relativeVolume),
     medianTurnover: round(level.avgTurnover20 ?? level.medianTurnover, 0),
-    relativeOutperformance: round(benchmarkReturns?.daily != null && dailyGain != null ? dailyGain - benchmarkReturns.daily : null),
-    relativeFive: round(relativeFive),
-    relativeTwenty: round(relativeTwenty),
-    relativeSixty: round(relativeSixtyThree ?? relativeSixty),
+    relativeOutperformance: null,
+    relativeFive: null,
+    relativeTwenty: null,
+    relativeSixty: null,
     compression: level.baseRange15Pct ?? level.prevFiveRangePct,
     ema10: round(ema10),
     ema20: round(ema20),
@@ -607,7 +591,7 @@ function analyzeFromLevels({
     atr14: round(atr14),
     atrPct: round(atrPct, 2),
     stage2: stage2Ok,
-    niftyAboveEma50: benchmarkReturns?.aboveEma50 ?? null,
+    niftyAboveEma50: null,
     cleanliness: best?.strategyKey === 'BTST' || best?.strategyKey === 'SWING' ? preCleanObj.score : liveCleanObj.score,
     vwap: round(latest.vwap),
     vwapSource: latest.vwapSource,

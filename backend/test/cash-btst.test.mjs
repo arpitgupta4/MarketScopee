@@ -169,7 +169,7 @@ test('3. Pullback Buy — EMA Dip & Retest detects 3-8% off HH10 to <=1.015*EMA2
   assert.equal(res.signal, 'Pullback Buy — EMA Dip & Retest');
 });
 
-test('Common filters reject <₹50, <₹10 Cr avg turnover, >1.10x EMA20 / >=8% gain, RS63 <= Nifty, non-Stage-2 (<EMA200), Nifty < 50DMA, and results', () => {
+test('Common filters reject <₹50, <₹10 Cr avg turnover, >1.10x EMA20 / >=8% gain, non-Stage-2 (<EMA200), and results without Nifty coupling', () => {
   const candles = makeUptrendHistory(65);
   const level = buildCashMomentumLevels(candles);
 
@@ -202,23 +202,23 @@ test('Common filters reject <₹50, <₹10 Cr avg turnover, >1.10x EMA20 / >=8% 
   assert.equal(lowLiqRes.eligible, false);
   assert.ok(lowLiqRes.riskFlags.some((f) => f.includes('₹10 Cr')));
 
-  // 3. Weak Nifty < 50DMA blocks entries
+  // 3. Weak Nifty (< 50DMA) does not block Cash Signal entries
   const riskOffRes = analyzeCashMomentumSnapshot({
     symbol: 'RISKOFF', displayName: 'Risk Off Co', instrumentKey: 'NSE_EQ|RISKOFF', level,
-    quote: { last_price: level.priorTenHigh + 1.2, volume: 3_100_000, ohlc: { open: level.previousClose, high: level.priorTenHigh + 1.4, low: level.previousClose } },
+    quote: { last_price: level.previousClose * 1.036, volume: 3_100_000, ohlc: { open: level.previousClose, high: level.previousClose * 1.038, low: level.previousClose - 0.5 } },
     benchmarkReturns: { daily: -1.0, five: -2.0, twenty: -3.0, sixty: 2.0, sixtyThree: 2.0, aboveEma50: false }
   });
-  assert.equal(riskOffRes.eligible, false);
-  assert.ok(riskOffRes.riskFlags.some((f) => f.includes('50DMA')));
+  assert.equal(riskOffRes.eligible, true);
+  assert.ok(!riskOffRes.riskFlags.some((f) => f.includes('50DMA') || f.includes('Nifty')));
 
-  // 4. Lagging RS63 < +10% vs Nifty 63D return
+  // 4. Nifty outperforming 63D return does not block Cash Signal entries
   const lagRes = analyzeCashMomentumSnapshot({
     symbol: 'LAGCO', displayName: 'Lag Co', instrumentKey: 'NSE_EQ|LAGCO', level,
     quote: { last_price: level.previousClose * 1.035, volume: 3_100_000, ohlc: { open: level.previousClose, high: level.previousClose * 1.038, low: level.previousClose } },
     benchmarkReturns: { daily: 0.2, five: 0, twenty: 2.0, sixty: 24.0, sixtyThree: 26.0, aboveEma50: true }
   });
-  assert.equal(lagRes.eligible, false);
-  assert.ok(lagRes.riskFlags.some((f) => f.includes('63D')));
+  assert.equal(lagRes.eligible, true);
+  assert.ok(!lagRes.riskFlags.some((f) => f.includes('RS63')));
 
   // 4b. Pullback with choppy <50 cleanliness is filtered out
   const choppyPull = Array.from({ length: 65 }, (_, i) => {

@@ -273,7 +273,7 @@ export function analyzeFiveMinuteCandles(candles = [], { ltp = null, vwap = null
 
 /**
  * Stage 1: Screens live bulk quotes against Step 1 (price, ₹100 Cr turnover, >=2.8% ADR, Stage-2 uptrend,
- * 0.5–4% gap-up open) and Step 2 (above VWAP, outperforming Nifty, sector/news/52W readiness).
+ * 0.5–4% gap-up open) and Step 2 (above VWAP, sector/news/52W readiness).
  */
 export function analyzeCashIntradayQuote({
   symbol,
@@ -340,8 +340,6 @@ export function analyzeCashIntradayQuote({
   const uptrendOk = level?.ema50 != null ? ltp > level.ema50 : (changePct ?? 0) > 0;
   const gapOk = gapPct != null && gapPct >= 0.5 && gapPct <= 4.0;
   const aboveVwapOk = vwapSpreadPct != null && vwapSpreadPct > 0;
-  const relativeChange = benchmarkChange != null && changePct != null ? changePct - benchmarkChange : null;
-  const outperformingNifty = relativeChange == null || relativeChange > 0;
 
   const prevLast = finite(prevQuote?.lastPrice ?? prevQuote?.last_price);
   const prevAgeMs = prevQuote?.receivedAt ? nowMs - Number(prevQuote.receivedAt) : null;
@@ -368,7 +366,7 @@ export function analyzeCashIntradayQuote({
   ];
   const score = disciplineChecks.filter((c) => c.pass).length;
 
-  const eligible = priceOk && liquidityOk && volatileMoverOk && uptrendOk && gapOk && aboveVwapOk && outperformingNifty;
+  const eligible = priceOk && liquidityOk && volatileMoverOk && uptrendOk && gapOk && aboveVwapOk;
   if (!eligible) {
     return {
       eligible: false,
@@ -386,9 +384,8 @@ export function analyzeCashIntradayQuote({
   const rankScore = round(
     score * 16
     + Math.min((volumeRatio ?? 1.2) * 4.5, 20)
-    + Math.min((relativeChange ?? 0) * 2.5, 12)
-    + Math.min((typicalAdrPct ?? dayRangePct) * 1.5, 9)
-    + (marketAboveVwap ? 4 : 0),
+    + Math.min((changePct ?? 0) * 2.0, 12)
+    + Math.min((typicalAdrPct ?? dayRangePct) * 1.5, 9),
     2
   );
 
@@ -438,7 +435,7 @@ export function analyzeCashIntradayQuote({
       volumeRatio: round(volumeRatio),
       avgTurnoverCrores: round(turnoverCr),
       tradedValueCrores: round(tradedValueCr),
-      relativeChange: round(relativeChange),
+      relativeChange: null,
       high252: round(resolvedHigh252),
       near52wPct: round(near52wPct, 1),
       sectorAboveVwapPct: sectorStat?.aboveVwapPct ?? null,
