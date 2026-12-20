@@ -113,6 +113,7 @@ test('refreshes the whole Cash screen from bulk quotes without historical calls'
   assert.equal(status.quoteBatches, 1);
   assert.equal(historicalRequests.length, 0);
   assert.equal(quoteRequests.length, 1);
+  assert.equal(quoteRequests[0].includes('NSE_INDEX|Nifty 50'), false);
   assert.ok(store.cashMomentumLevel('NSE_EQ|CASH')?.level.priorTenHigh > 220);
   store.close();
   rmSync(folder, { recursive: true, force: true });

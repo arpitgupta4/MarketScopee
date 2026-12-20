@@ -1,4 +1,4 @@
-import { analyzeCashMomentumSnapshot, buildCashMomentumLevels, cashMomentumReturns, selectCashSignalPortfolio } from './cash-btst.mjs';
+import { analyzeCashMomentumSnapshot, buildCashMomentumLevels, selectCashSignalPortfolio } from './cash-btst.mjs';
 import { analyzePriceHistory } from './market-signal.mjs';
 import { percentileRankMap } from './strategy-scoring.mjs';
 
@@ -344,34 +344,7 @@ function fastSliceEma(closes, fromIdx, toIdx, period) {
  * Replays the upgraded Cash BTST & Swing strategy across stored daily candles without API calls.
  * Optimized with flat numeric arrays and reusable scratch buffers for sub-second scans.
  */
-export function runCashStrategyBacktest({ instruments = [], candlesByKey = new Map(), benchmarkCandles = [], lookbackSessions = 35, maxTrades = 120 }) {
-  const benchmarkByDate = new Map();
-  let bEma50 = benchmarkCandles.length ? finite(benchmarkCandles[0]?.close) : null;
-  for (let index = 0; index < benchmarkCandles.length; index += 1) {
-    const close = finite(benchmarkCandles[index]?.close);
-    if (close != null && bEma50 != null) {
-      bEma50 = index === 0 ? close : close * (2 / 51) + bEma50 * (49 / 51);
-    }
-    if (index < 10) continue;
-    const prev1 = finite(benchmarkCandles[index - 1]?.close);
-    const prev5 = finite(benchmarkCandles[index - 5]?.close);
-    const prev10 = finite(benchmarkCandles[index - 10]?.close);
-    const prev20 = index >= 20 ? finite(benchmarkCandles[index - 20]?.close) : null;
-    const prev60 = index >= 60 ? finite(benchmarkCandles[index - 60]?.close) : null;
-    const prev63 = index >= 63 ? finite(benchmarkCandles[index - 63]?.close) : null;
-    const date = String(benchmarkCandles[index]?.timestamp ?? '').slice(0, 10);
-    if (!date || !close || !prev1) continue;
-    benchmarkByDate.set(date, {
-      daily: ((close - prev1) / prev1) * 100,
-      five: prev5 ? ((close - prev5) / prev5) * 100 : null,
-      ten: prev10 ? ((close - prev10) / prev10) * 100 : null,
-      twenty: prev20 ? ((close - prev20) / prev20) * 100 : null,
-      sixty: prev60 ? ((close - prev60) / prev60) * 100 : null,
-      sixtyThree: prev63 ? ((close - prev63) / prev63) * 100 : null,
-      aboveEma50: bEma50 != null ? close > bEma50 : true
-    });
-  }
-
+export function runCashStrategyBacktest({ instruments = [], candlesByKey = new Map(), lookbackSessions = 35, maxTrades = 120 }) {
   const testedSessions = new Set();
   const minTurnover = Number(process.env.CASH_SIGNAL_MIN_MEDIAN_TURNOVER ?? 100_000_000);
   const candidatesByDate = new Map();
@@ -424,7 +397,7 @@ export function runCashStrategyBacktest({ instruments = [], candlesByKey = new M
           volume: finite(bar.volume),
           ohlc: { open: finite(bar.open) ?? prevClose, high: finite(bar.high), low: finite(bar.low), close: prevClose }
         },
-        benchmarkReturns: benchmarkByDate.get(date) ?? null,
+        benchmarkReturns: null,
         sessionFraction: 1
       });
       if (!result.eligible) continue;
@@ -503,30 +476,15 @@ export function runCashStrategyBacktest({ instruments = [], candlesByKey = new M
 export function backtestCashSignalsToLog({
   instruments = [],
   candlesByKey = new Map(),
-  benchmarkCandles = [],
   fromDate = '2026-12-01',
   toDate = null,
   cooldownDays = 14
 } = {}) {
   const minTurnover = Number(process.env.CASH_SIGNAL_MIN_MEDIAN_TURNOVER ?? 100_000_000);
-  const benchClean = (benchmarkCandles ?? [])
-    .filter((c) => finite(c?.close) != null && c?.timestamp)
-    .map((c) => ({ ...c, date: String(c.timestamp).slice(0, 10) }));
 
-  const benchCtxByDate = new Map();
-  for (let i = 50; i < benchClean.length; i += 1) {
-    const bar = benchClean[i];
-    if (bar.date < fromDate || (toDate && bar.date > toDate)) continue;
-    const bLvl = buildCashMomentumLevels(benchClean.slice(Math.max(0, i - 240), i), 50);
-    if (!bLvl.available) continue;
-    const bQuote = { last_price: bar.close, ohlc: { open: bar.open ?? bar.close, high: bar.high ?? bar.close, low: bar.low ?? bar.close, close: bar.close } };
-    const returns = cashMomentumReturns(bLvl, bQuote);
-    benchCtxByDate.set(bar.date, { bar, level: bLvl, returns });
-  }
-
-  // Clean stock series once and index trading dates >= fromDate
+  // Clean stock series once and index trading dates >= fromDate (independent of Nifty benchmark)
   const stockEntries = [];
-  const allDatesSet = new Set(benchCtxByDate.keys());
+  const allDatesSet = new Set();
   for (const inst of instruments) {
     const key = inst.instrument_key ?? inst.instrumentKey;
     if (!key) continue;
@@ -539,7 +497,7 @@ export function backtestCashSignalsToLog({
         const d = String(c.timestamp).slice(0, 10);
         dateIdx.set(d, clean.length);
         clean.push({ ...c, date: d });
-        if (!benchCtxByDate.size && d >= fromDate && (!toDate || d <= toDate)) allDatesSet.add(d);
+        if (d >= fromDate && (!toDate || d <= toDate)) allDatesSet.add(d);
       }
     }
     if (clean.length >= 62) stockEntries.push({ inst, key, clean, dateIdx });
@@ -556,8 +514,6 @@ export function backtestCashSignalsToLog({
   const lastLoggedDateBySymbol = new Map();
 
   for (const date of dates) {
-    const benchCtx = benchCtxByDate.get(date) ?? null;
-    const bRet = benchCtx?.returns ?? null;
     const prepared = [];
     const sectorScoresRaw = new Map();
     let breadthEligible = 0;
@@ -575,15 +531,15 @@ export function backtestCashSignalsToLog({
         breadthEligible += 1;
         if (bar.close > level.ema50) breadthAbove50 += 1;
       }
-      const rs20 = level.twentySessionBase > 0
-        ? ((bar.close - level.twentySessionBase) / level.twentySessionBase) * 100 - (bRet?.twenty ?? 0)
+      const ret20 = level.twentySessionBase > 0
+        ? ((bar.close - level.twentySessionBase) / level.twentySessionBase) * 100
         : 0;
-      const rs5 = level.fiveSessionBase > 0
-        ? ((bar.close - level.fiveSessionBase) / level.fiveSessionBase) * 100 - (bRet?.five ?? 0)
+      const ret5 = level.fiveSessionBase > 0
+        ? ((bar.close - level.fiveSessionBase) / level.fiveSessionBase) * 100
         : 0;
       const sKey = String(entry.inst.sector || entry.inst.business_theme || entry.inst.businessTheme || 'General').trim();
       const agg = sectorScoresRaw.get(sKey) ?? { sum: 0, count: 0 };
-      agg.sum += 0.35 * rs5 + 0.65 * rs20;
+      agg.sum += 0.35 * ret5 + 0.65 * ret20;
       agg.count += 1;
       sectorScoresRaw.set(sKey, agg);
 
@@ -595,13 +551,7 @@ export function backtestCashSignalsToLog({
     const sectorAvgMap = new Map([...sectorScoresRaw.entries()].map(([k, v]) => [k, v.count > 0 ? v.sum / v.count : 0]));
     const sectorPercentileMap = percentileRankMap(sectorAvgMap);
     const breadth50Pct = breadthEligible > 0 ? (breadthAbove50 / breadthEligible) * 100 : 50;
-    const marketScore = benchCtx
-      ? (benchCtx.bar.close > (benchCtx.level.ema20 ?? Infinity) ? 2 : 0)
-        + (benchCtx.bar.close > (benchCtx.level.ema50 ?? Infinity) ? 2 : 0)
-        + (benchCtx.bar.close > (benchCtx.level.ema200 ?? Infinity) ? 2 : 0)
-        + ((benchCtx.level.ema20 ?? 0) > (benchCtx.level.ema50 ?? Infinity) ? 2 : 0)
-        + (breadth50Pct >= 55 ? 2 : 0)
-      : 6;
+    const marketScore = breadth50Pct >= 60 ? 10 : breadth50Pct >= 50 ? 8 : breadth50Pct >= 40 ? 6 : breadth50Pct >= 30 ? 4 : 2;
 
     const dayAnalyses = [];
     for (const { entry, bar, level, sKey } of prepared) {
@@ -623,7 +573,7 @@ export function backtestCashSignalsToLog({
             close: level.previousClose
           }
         },
-        benchmarkReturns: bRet,
+        benchmarkReturns: null,
         sectorPercentile: sectorPercentileMap.get(sKey) ?? 50,
         marketScore,
         sessionFraction: 1

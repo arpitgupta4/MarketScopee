@@ -509,3 +509,61 @@ test('cleanliness v2: weighted 10/20/40 formula, graduated spike penalties, Bull
   });
   assert.ok(autoScan.byStrategy.ALL_TIME_HIGH.some((r) => r.symbol === 'PREATH'));
 });
+
+test('detects Advanced VCP progressive contractions and computes latestCandleDate without benchmarkCandles', () => {
+  const startMs = Date.parse('2025-11-01T00:00:00.000Z');
+  const day = (i) => new Date(startMs + i * 86_400_000).toISOString().slice(0, 10);
+  // 240-session Stage-2 uptrend + textbook 3-wave VCP base (~15% -> ~8% -> ~4%) breaking pivot on high RVOL
+  const vcpBars = [];
+  for (let i = 0; i < 245; i += 1) {
+    let close = 200;
+    let high = 202;
+    let low = 198;
+    let vol = 350_000;
+    if (i < 195) {
+      close = 100 + i * 0.56; // climbs 100 -> 209
+      high = close + 1.5;
+      low = close - 1.5;
+    } else if (i < 215) {
+      // Wave 1: peak 212 at 196 -> low 178 (-16%) at 205 -> bounce to 211 at 214
+      const t = i - 195;
+      close = t <= 10 ? 210 - t * 3.1 : 179 + (t - 10) * 3.5;
+      high = close + 1.5;
+      low = i === 205 ? 178 : close - 1.5;
+      vol = 280_000;
+    } else if (i < 231) {
+      // Wave 2: peak 211 at 215 -> low 194 (-8.1%) at 223 -> bounce to 211 at 230
+      const t = i - 215;
+      close = t <= 8 ? 210 - t * 1.9 : 195 + (t - 8) * 2.2;
+      high = close + 1.2;
+      low = i === 223 ? 194 : close - 1.2;
+      vol = 220_000;
+    } else if (i < 244) {
+      // Wave 3: tight coil 211 -> 203.5 (-3.6%) -> 209 on drying volume & tight ATR
+      const t = i - 231;
+      close = t <= 6 ? 210.5 - t * 1.1 : 204 + (t - 6) * 0.8;
+      high = close + 0.6;
+      low = i === 237 ? 203.5 : close - 0.6;
+      vol = 120_000;
+    } else {
+      // Breakout day: close 215 > pivot 212 on strong volume & CLV >= 85%
+      close = 215.2;
+      high = 215.8;
+      low = 210.2;
+      vol = 680_000;
+    }
+    const open = i === 244 ? 210.6 : close - 0.4;
+    vcpBars.push({ timestamp: day(i), open: Number(open.toFixed(2)), high: Number(high.toFixed(2)), low: Number(low.toFixed(2)), close: Number(close.toFixed(2)), volume: vol });
+  }
+
+  const scan = scanDailyStrategiesUniverse({
+    instruments: [{ symbol: 'VCPCO', displayName: 'VCP Leader', instrumentKey: 'NSE_EQ|VCPCO', sector: 'Capital Goods' }],
+    candlesByKey: new Map([['NSE_EQ|VCPCO', vcpBars]]),
+    benchmarkCandles: [],
+    minCleanliness: 'auto',
+    minQuantScore: 0
+  });
+  assert.equal(scan.latestCandleDate, vcpBars.at(-1).timestamp);
+  assert.ok(scan.byStrategy.ADVANCED_VCP.length >= 1, 'Expected ADVANCED_VCP to detect 3-wave contracting base');
+  assert.equal(scan.byStrategy.ADVANCED_VCP[0].stage, 'BREAKOUT_CONFIRMED');
+});

@@ -130,7 +130,7 @@ MarketScope
   - Stage-2 alignment: `Close > EMA50 > EMA200`.
   - Pure stock momentum & price structure (no Nifty correlation / Nifty regime dependency).
   - Not overextended: `Close <= 1.10 * EMA20` and `Daily Gain < 8%`.
-  - Portfolio rules: Minimum `rankScore >= 50`; overlap resolved as **`Swing > BTST > Pullback`**; 14-day per-`(symbol, strategy)` cooldown during historical backtest.
+  - Portfolio rules: Minimum `rankScore >= 65`; overlap resolved as **`Swing > BTST > Pullback`**; 14-day per-`(symbol, strategy)` cooldown during historical backtest.
 
 1. **Swing — Base Breakout (`CASH_SWING_CONSOLIDATION`)**
    - Prior 15-session range tightness `(HH15 - LL15) / LL15 <= 14%` with `Prev 5D Avg Volume < 20D Avg Volume`.

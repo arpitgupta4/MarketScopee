@@ -18,7 +18,7 @@ export const CASH_STRATEGY_CAPS = {
   TREND: Infinity
 };
 export const CASH_MAX_TOTAL_SIGNALS = Infinity;
-export const MIN_CASH_SCORE = Number(process.env.CASH_SIGNAL_MIN_SCORE ?? 50);
+export const MIN_CASH_SCORE = Number(process.env.CASH_SIGNAL_MIN_SCORE ?? 65);
 export const MAX_STOCKS_PER_SECTOR = Infinity;
 
 export const CASH_WEIGHTS = {

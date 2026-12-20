@@ -41,8 +41,8 @@ export const STRATEGY_MIN_CLEANLINESS = {
   ALL_TIME_HIGH: 45,
   ASCENDING_TRIANGLE: 45,
   POCKET_PIVOT: 50,
-  BREAKOUT_RETEST: 55,
-  EMA20_PULLBACK: 60,
+  BREAKOUT_RETEST: 50,
+  EMA20_PULLBACK: 52,
   CONSTANT_UPTREND: 70,
   UNDERCUT_RALLY: 35,
   FAILED_BREAKDOWN: 35,
@@ -132,42 +132,72 @@ function countSeparatedTouches(bars, targetPrice, side, tolerance, minSep = 3) {
   return touches;
 }
 
-/**
- * Strategy 1 — Advanced VCP contraction wave extractor.
- * Requires >= 3 alternating peak-to-trough contractions with C1 [10,35], C2 <= 0.8*C1, C3 <= 0.8*C2, C3 <= 8, higher lows, max/min high <= 1.08.
- */
-function detectAdvancedVcpWaves(candles) {
-  const win = candles.slice(-Math.min(120, candles.length));
-  const { highs, lows } = findSwings(win, 3);
-  if (highs.length < 3 || lows.length < 3) return null;
-
-  // Pair each swing high with the subsequent swing low before the next swing high
+function extractContractionWaves(win, radius) {
+  const { highs, lows } = findSwings(win, radius);
+  if (highs.length < 2) return [];
   const waves = [];
   for (let i = 0; i < highs.length; i += 1) {
     const h = highs[i];
     const nextHIdx = i + 1 < highs.length ? highs[i + 1].idx : win.length - 1;
     const subLows = lows.filter((l) => l.idx > h.idx && l.idx <= nextHIdx);
-    if (!subLows.length) continue;
-    const l = subLows.reduce((best, cur) => (cur.price < best.price ? cur : best), subLows[0]);
-    const depth = h.price > 0 ? ((h.price - l.price) / h.price) * 100 : 99;
-    waves.push({ highIdx: h.idx, high: h.price, lowIdx: l.idx, low: l.price, depth });
+    let lowPoint = subLows.length
+      ? subLows.reduce((best, cur) => (cur.price < best.price ? cur : best), subLows[0])
+      : null;
+    // Allow final forming right-edge contraction when >= 2 bars past last swing high
+    if (!lowPoint && i === highs.length - 1 && (win.length - 1 - h.idx) >= 2) {
+      const tailSlice = win.slice(h.idx + 1, -1);
+      if (tailSlice.length >= 2) {
+        let minP = Infinity;
+        let minIdx = -1;
+        tailSlice.forEach((b, off) => {
+          if (b.low < minP) { minP = b.low; minIdx = h.idx + 1 + off; }
+        });
+        if (minIdx > h.idx) lowPoint = { idx: minIdx, price: minP };
+      }
+    }
+    if (!lowPoint) continue;
+    const depth = h.price > 0 ? ((h.price - lowPoint.price) / h.price) * 100 : 99;
+    waves.push({ highIdx: h.idx, high: h.price, lowIdx: lowPoint.idx, low: lowPoint.price, depth });
   }
+  return waves;
+}
+
+function matchBestVcpTriple(waves) {
   if (waves.length < 3) return null;
-  const [w1, w2, w3] = waves.slice(-3);
-  const c1Ok = w1.depth >= 10 && w1.depth <= 35;
-  const c2Ok = w2.depth <= w1.depth * 0.80;
-  const c3Ok = w3.depth <= w2.depth * 0.80 && w3.depth <= 8;
-  const higherLows = w3.low > w2.low && w2.low > w1.low;
-  const maxH = Math.max(w1.high, w2.high, w3.high);
-  const minH = Math.min(w1.high, w2.high, w3.high);
-  const flatTops = minH > 0 && (maxH / minH) <= 1.08;
-  if (!c1Ok || !c2Ok || !c3Ok || !higherLows || !flatTops) return null;
-  return {
-    w1, w2, w3,
-    pivot: w3.high,
-    finalLow: w3.low,
-    quality: clamp((1 - w3.depth / 10) * 0.45 + (1 - (maxH / minH - 1) / 0.08) * 0.35 + 0.2, 0, 1)
-  };
+  for (let k = waves.length - 1; k >= 2; k -= 1) {
+    const w3 = waves[k];
+    if (w3.depth > 8 || (waves.length - 1 - k) > 1) continue;
+    for (let j = k - 1; j >= 1; j -= 1) {
+      const w2 = waves[j];
+      if (!(w3.low > w2.low && w3.depth <= w2.depth * 0.82)) continue;
+      for (let i = j - 1; i >= 0; i -= 1) {
+        const w1 = waves[i];
+        if (w1.depth < 8 || w1.depth > 35) continue;
+        if (!(w2.depth <= w1.depth * 0.82 && w2.low > w1.low)) continue;
+        const maxH = Math.max(w1.high, w2.high, w3.high);
+        const minH = Math.min(w1.high, w2.high, w3.high);
+        if (minH > 0 && (maxH / minH) <= 1.08) {
+          return {
+            w1, w2, w3,
+            pivot: Math.max(w2.high, w3.high),
+            finalLow: w3.low,
+            quality: clamp((1 - w3.depth / 10) * 0.45 + (1 - (maxH / minH - 1) / 0.08) * 0.35 + 0.2, 0, 1)
+          };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Strategy 1 — Advanced VCP contraction wave extractor.
+ * Requires >= 3 progressive contractions with C1 [8,35], C2 <= 0.82*C1, C3 <= 0.82*C2, C3 <= 8, higher lows, flat ceiling <= 1.08.
+ */
+function detectAdvancedVcpWaves(candles) {
+  const win = candles.slice(-Math.min(120, candles.length));
+  return matchBestVcpTriple(extractContractionWaves(win, 3))
+    ?? matchBestVcpTriple(extractContractionWaves(win, 2));
 }
 
 /**
@@ -357,6 +387,7 @@ export function evaluateDailyStrategies(instrument, candles, {
     checks,
     patternLabel,
     patternQuality = null,
+    cleanlinessOverride = null,
     pivot = null,
     stopLoss,
     structuralTarget = null,
@@ -366,9 +397,11 @@ export function evaluateDailyStrategies(instrument, candles, {
     const passCount = checks.filter((c) => c.pass).length;
     const checksPassRatio = checks.length > 0 ? passCount / checks.length : 0.7;
     const minCleanRequired = STRATEGY_MIN_CLEANLINESS[strategyKey] ?? 40;
-    const effectiveClean = BREAKOUT_PRE_CLEAN_KEYS.has(strategyKey) && stage === 'BREAKOUT_CONFIRMED'
-      ? preBreakoutClean.score
-      : baseClean;
+    const effectiveClean = Number.isFinite(cleanlinessOverride)
+      ? cleanlinessOverride
+      : BREAKOUT_PRE_CLEAN_KEYS.has(strategyKey) && stage === 'BREAKOUT_CONFIRMED'
+        ? preBreakoutClean.score
+        : baseClean;
     const scored = universeContext
       ? scoreAndClassifyCandidate({
           match: { category, stage, volumeMode, cleanliness: effectiveClean, patternQuality: patternQuality ?? checksPassRatio, checksPassRatio, pivot, stopLoss, structuralTarget },
@@ -421,9 +454,10 @@ export function evaluateDailyStrategies(instrument, candles, {
   // =========================================================================
   const vcpTrend = ema20 != null && ema50 != null && last.close > ema20 && ema20 > ema50
     && ema50Above150 && ema150Above200 && ema200Rising
-    && (r60 == null || r60 >= 15) && (d252 == null || d252 <= 15) && (rs60 == null || rs60 >= 8);
+    && (r60 == null || r60 >= 0) && (r120 == null || r120 >= 12) && (d252 == null || d252 <= 15);
   const vcpWaves = vcpTrend ? detectAdvancedVcpWaves(clean) : null;
-  if (vcpWaves && atr5Over20 != null && atr5Over20 <= 0.80 && vdu != null && vdu <= 0.70 && (ext5.rcPct ?? 99) <= 6) {
+  const vcpAtrRatio = atr5Over20Prev ?? atr5Over20;
+  if (vcpWaves && vcpAtrRatio != null && vcpAtrRatio <= 0.85 && vdu != null && vdu <= 0.80 && (ext5.rcPct ?? 99) <= 7.0) {
     const confirmedBreak = last.close > vcpWaves.pivot + 0.10 * (atr14 ?? 0) && (rvol ?? 0) >= 1.50 && clv >= 75 && isGreen;
     const earlyWatch = last.close >= vcpWaves.pivot * 0.97 && last.close <= vcpWaves.pivot + 0.10 * (atr14 ?? 0);
     if (confirmedBreak || earlyWatch) {
@@ -441,7 +475,7 @@ export function evaluateDailyStrategies(instrument, candles, {
         patternLabel: confirmedBreak ? 'VCP Pivot Breakout' : '3-Wave VCP Coil',
         checks: [
           { pass: true, label: `3 contractions (${round(vcpWaves.w1.depth, 1)}% -> ${round(vcpWaves.w2.depth, 1)}% -> ${round(vcpWaves.w3.depth, 1)}%)` },
-          { pass: true, label: `ATR5/20 ${round(atr5Over20)} & VDU ${round(vdu)}` },
+          { pass: true, label: `ATR5/20 ${round(vcpAtrRatio)} & VDU ${round(vdu)}` },
           { pass: confirmedBreak, label: confirmedBreak ? `Pivot ${round(vcpWaves.pivot)} broken on ${round(rvol)}x` : `Coiled within 3% of pivot ${round(vcpWaves.pivot)}` }
         ],
         note: confirmedBreak
@@ -492,8 +526,8 @@ export function evaluateDailyStrategies(instrument, candles, {
   if (ema50 != null && last.close > ema50 && ema50Above150 && ema150Above200 && ema200Rising
     && ext252.ll > 0 && last.close >= ext252.ll * 1.30 && last.close >= ext252.hh * 0.75
     && (rs60 == null || rs60 >= 5) && (r120 == null || (rs120 ?? 10) >= 10)
-    && (ext60.rcPct ?? 99) <= 25 && (ext20.rcPct ?? 99) <= 12
-    && (atr10Over50 ?? 9) <= 0.85 && (avgVol10 != null && avgVol50 > 0 && avgVol10 / avgVol50 <= 0.85)
+    && (ext60.rcPct ?? 99) <= 28 && (ext20.rcPct ?? 99) <= 16
+    && (atr10Over50 ?? 9) <= 0.90 && (avgVol10 != null && avgVol50 > 0 && avgVol10 / avgVol50 <= 0.90)
     && ext60.hh != null && last.close > ext60.hh + 0.15 * (atr14 ?? 0)
     && (rvol ?? 0) >= 1.75 && clv >= 75 && bodyPct >= 50 && upperWickPct <= 20) {
     pushMatch({
@@ -543,6 +577,8 @@ export function evaluateDailyStrategies(instrument, candles, {
       const rsiOk = rsi14 != null && rsi14 >= 42 && rsi14 <= 65;
       const trigger = last.close > prev.high && last.close > ema20 && isGreen && clv >= 70 && (rvol ?? 0) >= 1.10 && (ext ?? 9) <= 1.50;
       if (pullDepth >= 3 && pullDepth <= 10 && emaBandOk && volDry && rsiOk && (trigger || last.close >= ema20)) {
+        const prePullIdx = n - 1 - pbSlice.length + peakOffset + 1;
+        const prePullClean = prePullIdx >= 20 ? computeCompositeCleanliness(clean.slice(0, prePullIdx)).score : baseClean;
         pushMatch({
           strategyKey: 'EMA20_PULLBACK',
           strategy: 'EMA20 Low-Volume Pullback',
@@ -554,6 +590,7 @@ export function evaluateDailyStrategies(instrument, candles, {
           stopLoss: pullLow - 0.30 * (atr14 ?? 0),
           structuralTarget: peakHigh + (peakHigh - pullLow),
           patternQuality: clamp(reg40.r2 * 0.5 + clip01((0.8 - avgPullVol / avgVol20) / 0.4) * 0.5, 0.5, 1),
+          cleanlinessOverride: Math.max(baseClean, prePullClean),
           patternLabel: trigger ? 'EMA20 Bounce Trigger' : 'Low-Vol EMA20 Pullback',
           checks: [
             { pass: true, label: `Clean trend ER40 ${round(er40)} · R² ${reg40.r2}` },
@@ -594,7 +631,8 @@ export function evaluateDailyStrategies(instrument, candles, {
       if (touchedZone && dryVol && last.close >= pLevel) {
         const retestLow = Math.min(...between.map((c) => c.low), last.low);
         const bounceTrigger = last.close > prev.high && isGreen && clv >= 70 && (rvol ?? 0) >= 1.10;
-        retestMatch = { ago, pLevel, bRvol, retestLow, bounceTrigger };
+        const preBreakClean = bIdx >= 20 ? computeCompositeCleanliness(clean.slice(0, bIdx + 1)).score : baseClean;
+        retestMatch = { ago, pLevel, bRvol, retestLow, bounceTrigger, preBreakClean };
         break;
       }
     }
@@ -609,6 +647,7 @@ export function evaluateDailyStrategies(instrument, candles, {
         pivot: prev.high,
         stopLoss: Math.min(retestMatch.retestLow, retestMatch.pLevel) - 0.30 * (atr14 ?? 0),
         structuralTarget: last.close * 1.12,
+        cleanlinessOverride: Math.max(baseClean, retestMatch.preBreakClean),
         patternLabel: retestMatch.bounceTrigger ? 'Breakout Retest Bounce' : 'Quiet Resistance Retest',
         checks: [
           { pass: true, label: `Breakout ${retestMatch.ago}d ago > ${round(retestMatch.pLevel)} (${round(retestMatch.bRvol)}x RVOL)` },
@@ -764,8 +803,8 @@ export function evaluateDailyStrategies(instrument, candles, {
   const prev5Closes = closes.slice(-6, -1);
   const tightMean = mean(prev5Closes);
   const tightness5 = tightMean > 0 ? ((Math.max(...prev5Closes) - Math.min(...prev5Closes)) / tightMean) * 100 : 99;
-  if (tightness5 <= 2.5 && (ext5.rcPct ?? 99) <= 5
-    && (atr5Over20Prev ?? atr5Over20 ?? 9) <= 0.75 && (vdu ?? 9) <= 0.75
+  if (tightness5 <= 2.5 && (ext5.rcPct ?? 99) <= 6.5
+    && (atr5Over20Prev ?? atr5Over20 ?? 9) <= 0.85 && (vdu ?? 9) <= 0.85
     && ema20 != null && ema50 != null && last.close > ema20 && ema20 > ema50
     && (d60 ?? 99) <= 5 && (rs20 ?? -99) >= 4 && (r40 ?? 0) >= 12) {
     const tightTrigger = last.close > ext5.hh && isGreen && (rvol ?? 0) >= 1.50 && clv >= 75;
@@ -1417,10 +1456,18 @@ export function scanDailyStrategiesUniverse({
     .sort((a, b) => b.percentile - a.percentile)
     .slice(0, 6);
 
+  let latestCandleDate = String(benchmarkCandles.at(-1)?.timestamp ?? allMatches[0]?.indicators?.date ?? '').slice(0, 10) || null;
+  if (!latestCandleDate) {
+    for (const series of candlesByKey.values()) {
+      const d = String(series?.at(-1)?.timestamp ?? '').slice(0, 10);
+      if (d && (!latestCandleDate || d > latestCandleDate)) latestCandleDate = d;
+    }
+  }
+
   return {
     scannedAt,
     side: 'BUY_ONLY',
-    latestCandleDate: String(benchmarkCandles.at(-1)?.timestamp ?? '').slice(0, 10) || null,
+    latestCandleDate,
     evaluated,
     totalHits: allMatches.length,
     marketBreadth50: universeContext.marketBreadth50,

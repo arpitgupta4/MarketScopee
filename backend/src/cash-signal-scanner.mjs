@@ -1,4 +1,4 @@
-import { analyzeCashMomentumSnapshot, buildCashMomentumLevels, cashMomentumReturns, selectCashSignalPortfolio } from './cash-btst.mjs';
+import { analyzeCashMomentumSnapshot, buildCashMomentumLevels, selectCashSignalPortfolio } from './cash-btst.mjs';
 import { percentileRankMap } from './strategy-scoring.mjs';
 
 const historyChunkSize = Math.min(Math.max(Number(process.env.CASH_SIGNAL_CHUNK_SIZE ?? 100), 1), 250);
@@ -335,7 +335,7 @@ export function createCashSignalScanner({ store, upstox, benchmarkInstrumentKey,
       return;
     }
 
-    const requestedKeys = [...new Set([...prepared.map(({ instrument }) => instrument.instrument_key), benchmarkInstrumentKey].filter(Boolean))];
+    const requestedKeys = [...new Set(prepared.map(({ instrument }) => instrument.instrument_key).filter(Boolean))];
     scanState = { ...scanState, phase: 'requesting bulk market snapshots', quotesRequested: requestedKeys.length, quoteBatches: Math.ceil(requestedKeys.length / 500) };
     const payload = await upstox.getFullQuotes(requestedKeys);
     const quoteByInstrument = new Map();
@@ -370,17 +370,9 @@ export function createCashSignalScanner({ store, upstox, benchmarkInstrumentKey,
       return Boolean(latestBar && quote.last_price === latestBar.c && quote.ohlc?.high === latestBar.h && quote.ohlc?.low === latestBar.l);
     };
 
-    const rawBenchmarkLevel = ensureLevels({ instrument_key: benchmarkInstrumentKey }).level;
-    const benchmarkQuote = quoteByInstrument.get(benchmarkInstrumentKey);
-    let effectiveBenchmarkLevel = rawBenchmarkLevel;
-    if (quoteSettledInLevel(benchmarkQuote, rawBenchmarkLevel)) {
-      const benchCandles = getSettledSeriesMap().get(benchmarkInstrumentKey) ?? store.dailyCandles(benchmarkInstrumentKey, 240);
-      if (benchCandles.length > 60) effectiveBenchmarkLevel = buildCashMomentumLevels(benchCandles.slice(0, -1), 50);
-    }
-    const benchmarkReturns = cashMomentumReturns(effectiveBenchmarkLevel, benchmarkQuote);
     const sessionFraction = istSessionFraction(new Date(receivedAt));
 
-    // Resolve live/settled levels once + compute SectorPercentile & MarketScore for Section 1 8-factor Cash scoring.
+    // Resolve live/settled levels once + compute SectorPercentile & breadth MarketScore (independent of Nifty).
     const preparedEffective = [];
     const sectorScoresRaw = new Map();
     let breadthEligible = 0;
@@ -399,15 +391,15 @@ export function createCashSignalScanner({ store, upstox, benchmarkInstrumentKey,
           breadthEligible += 1;
           if (liveClose > effectiveLevel.ema50) breadthAbove50 += 1;
         }
-        const rs20 = effectiveLevel.twentySessionBase > 0
-          ? ((liveClose - effectiveLevel.twentySessionBase) / effectiveLevel.twentySessionBase) * 100 - (benchmarkReturns?.twenty ?? 0)
+        const ret20 = effectiveLevel.twentySessionBase > 0
+          ? ((liveClose - effectiveLevel.twentySessionBase) / effectiveLevel.twentySessionBase) * 100
           : 0;
-        const rs5 = effectiveLevel.fiveSessionBase > 0
-          ? ((liveClose - effectiveLevel.fiveSessionBase) / effectiveLevel.fiveSessionBase) * 100 - (benchmarkReturns?.five ?? 0)
+        const ret5 = effectiveLevel.fiveSessionBase > 0
+          ? ((liveClose - effectiveLevel.fiveSessionBase) / effectiveLevel.fiveSessionBase) * 100
           : 0;
         const sKey = String(instrument.sector || instrument.business_theme || 'General').trim();
         const agg = sectorScoresRaw.get(sKey) ?? { sum: 0, count: 0 };
-        agg.sum += 0.35 * rs5 + 0.65 * rs20;
+        agg.sum += 0.35 * ret5 + 0.65 * ret20;
         agg.count += 1;
         sectorScoresRaw.set(sKey, agg);
       }
@@ -415,15 +407,8 @@ export function createCashSignalScanner({ store, upstox, benchmarkInstrumentKey,
     const sectorAvgMap = new Map([...sectorScoresRaw.entries()].map(([k, v]) => [k, v.count > 0 ? v.sum / v.count : 0]));
     const sectorPercentileMap = percentileRankMap(sectorAvgMap);
 
-    const bClose = Number(benchmarkQuote?.last_price ?? benchmarkQuote?.lastPrice ?? effectiveBenchmarkLevel?.previousClose);
     const breadth50Pct = breadthEligible > 0 ? (breadthAbove50 / breadthEligible) * 100 : 50;
-    const marketScore = effectiveBenchmarkLevel
-      ? (bClose > (effectiveBenchmarkLevel.ema20 ?? Infinity) ? 2 : 0)
-        + (bClose > (effectiveBenchmarkLevel.ema50 ?? Infinity) ? 2 : 0)
-        + (bClose > (effectiveBenchmarkLevel.ema200 ?? Infinity) ? 2 : 0)
-        + ((effectiveBenchmarkLevel.ema20 ?? 0) > (effectiveBenchmarkLevel.ema50 ?? Infinity) ? 2 : 0)
-        + (breadth50Pct >= 55 ? 2 : 0)
-      : 5;
+    const marketScore = breadth50Pct >= 60 ? 10 : breadth50Pct >= 50 ? 8 : breadth50Pct >= 40 ? 6 : breadth50Pct >= 30 ? 4 : 2;
 
     const analyses = [];
     scanState.phase = 'ranking local momentum levels';
@@ -438,7 +423,7 @@ export function createCashSignalScanner({ store, upstox, benchmarkInstrumentKey,
         instrumentKey: instrument.instrument_key,
         level,
         quote,
-        benchmarkReturns,
+        benchmarkReturns: null,
         sectorPercentile: sectorPercentileMap.get(sKey) ?? 50,
         marketScore,
         sessionFraction
