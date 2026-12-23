@@ -20,13 +20,14 @@ import {
 import { classifyScore, evaluateCommonPenalties, percentileRankMap } from './strategy-scoring.mjs';
 
 export const IPO_STRATEGY_CATALOG = [
+  { key: 'IPO_DAY1_RANGE', label: 'Near Day-1 High (±20%)', category: 'IPO Day-1 Range', tier: 'IPO' },
   { key: 'IPO_ATH_BREAKOUT', label: 'IPO High Breakout', category: 'IPO Breakout', tier: 'IPO' },
   { key: 'IPO_BASE_BREAKOUT', label: 'IPO Base Breakout', category: 'IPO Breakout', tier: 'IPO' },
   { key: 'IPO_TIGHT_COIL', label: 'IPO Tight Coil', category: 'IPO Pre-breakout', tier: 'IPO' },
   { key: 'IPO_PULLBACK', label: 'Post-IPO Pullback', category: 'IPO Continuation', tier: 'IPO' }
 ];
 
-const IPO_MIN_SESSIONS = 12;
+const IPO_MIN_SESSIONS = 5;
 const IPO_ANCHOR_BUFFER_DAYS = 7;
 
 function addIsoDays(isoDate, days) {
@@ -246,6 +247,10 @@ export function evaluateIpoSetups(instrument, candles, {
   const ipoLow = Math.min(...clean.map((c) => c.low));
   const distFromIpoHighPct = ipoHigh > 0 ? ((ipoHigh - last.close) / ipoHigh) * 100 : 0;
 
+  const day1High = clean[0].high;
+  const diffFromDay1HighPct = day1High > 0 ? ((last.close - day1High) / day1High) * 100 : null;
+  const absDay1DistPct = diffFromDay1HighPct != null ? Math.abs(diffFromDay1HighPct) : null;
+
   const cleanObj = n >= 20
     ? computeCompositeCleanliness(clean)
     : { score: computeChartCleanliness(clean, Math.min(12, n)).score };
@@ -265,6 +270,9 @@ export function evaluateIpoSetups(instrument, candles, {
     retSinceIpoPct: round(retSinceIpoPct, 1),
     ipoHigh: round(ipoHigh),
     ipoLow: round(ipoLow),
+    day1High: round(day1High),
+    diffFromDay1HighPct: round(diffFromDay1HighPct, 1),
+    absDay1DistPct: round(absDay1DistPct, 1),
     distFromIpoHighPct: round(distFromIpoHighPct, 1),
     ema10: round(ema10),
     ema20: round(ema20),
@@ -296,28 +304,32 @@ export function evaluateIpoSetups(instrument, candles, {
     patternLabel,
     checks,
     note,
-    cleanOverride = null
+    cleanOverride = null,
+    scoreOverride = null
   }) => {
     const useClean = cleanOverride ?? (volumeMode === 'breakout' ? preBreakClean : cleanObj.score);
-    const scored = scoreIpoCandidate({
-      listingInfo,
-      ind: {
-        close: last.close,
-        rvol,
-        clv,
-        vdu,
-        cleanScore: useClean,
-        ema10,
-        ema20,
-        ema50,
-        atr14: elig.atr,
-        distFromIpoHighPct,
-        retSinceIpoPct
-      },
-      match: { stage, volumeMode, pivot, stopLoss, structuralTarget, patternQuality },
-      momPct,
-      sectorPct
-    });
+    let scored = scoreOverride;
+    if (!scored) {
+      scored = scoreIpoCandidate({
+        listingInfo,
+        ind: {
+          close: last.close,
+          rvol,
+          clv,
+          vdu,
+          cleanScore: useClean,
+          ema10,
+          ema20,
+          ema50,
+          atr14: elig.atr,
+          distFromIpoHighPct,
+          retSinceIpoPct
+        },
+        match: { stage, volumeMode, pivot, stopLoss, structuralTarget, patternQuality },
+        momPct,
+        sectorPct
+      });
+    }
     if (!scored) return;
     matches.push({
       symbol: instrument.symbol,
@@ -348,6 +360,51 @@ export function evaluateIpoSetups(instrument, candles, {
       indicators: { ...indPayload, cleanliness: useClean }
     });
   };
+
+  // 0. Near 1st-Day Candle High (±20% range): surfaces all eligible IPOs within 20% of listing-day high
+  if (absDay1DistPct != null && absDay1DistPct <= 20) {
+    const proxBonus = 18 * clip01(1 - absDay1DistPct / 20);
+    const maBonus = (last.close >= day1High ? 3 : 0) + (ema10 != null && last.close > ema10 ? 3 : 0) + (ema20 == null || last.close > ema20 ? 3 : 0);
+    const qualBonus = 3 * (cleanObj.score / 100) + 3 * clip01(momPct / 100);
+    const rangeScore = Math.round(clamp(65 + proxBonus + maBonus + qualBonus, 65, 97));
+    const entry = last.close;
+    const sl = Math.max(clean[0].low, ema20 ? Math.min(ema20, entry * 0.93) : entry * 0.92, entry * 0.88);
+    const risk = Math.max(entry - sl, entry * 0.02);
+    const stageLabel = last.close >= day1High ? 'ABOVE_DAY1_HIGH' : absDay1DistPct <= 5 ? 'AT_DAY1_HIGH' : 'NEAR_DAY1_HIGH';
+    emit({
+      strategyKey: 'IPO_DAY1_RANGE',
+      strategy: 'Near Day-1 High (±20%)',
+      category: 'IPO Day-1 Range',
+      stage: stageLabel,
+      volumeMode: 'pre_breakout',
+      pivot: day1High,
+      patternLabel: `Day-1 High ${diffFromDay1HighPct >= 0 ? `+${round(diffFromDay1HighPct, 1)}%` : `${round(diffFromDay1HighPct, 1)}%`}`,
+      checks: [
+        { pass: true, label: `Day-1 High ₹${round(day1High)} (${diffFromDay1HighPct >= 0 ? '+' : ''}${round(diffFromDay1HighPct, 1)}%)` },
+        { pass: true, label: `Listed ${listingInfo.listingDate} (${n} sessions)` }
+      ],
+      note: `Trading within ±20% (${diffFromDay1HighPct >= 0 ? '+' : ''}${round(diffFromDay1HighPct, 1)}%) of 1st-day candle high ₹${round(day1High)}.`,
+      cleanOverride: cleanObj.score,
+      scoreOverride: {
+        totalScore: rangeScore,
+        classification: classifyScore(rangeScore),
+        stage: stageLabel,
+        levels: {
+          entry: round(entry),
+          stopLoss: round(sl),
+          target1: round(entry + 1.5 * risk),
+          target2: round(entry + 2.5 * risk),
+          target3: round(entry + 4.0 * risk),
+          structuralTarget: round(Math.max(day1High * 1.15, ipoHigh * 1.10, entry * 1.12)),
+          riskPct: round((risk / entry) * 100),
+          rr: round((Math.max(day1High * 1.15, ipoHigh * 1.10, entry * 1.12) - entry) / risk)
+        },
+        scoreBreakdown: { day1Proximity: round(proxBonus, 1), trend: maBonus, quality: round(qualBonus, 1) }
+      }
+    });
+  }
+
+  if (n < 12) return { matches, listingInfo };
 
   // 1. IPO High / ATH Breakout
   if (priorIpoHigh > 0 && last.high >= priorIpoHigh * 0.992 && last.close >= priorIpoHigh * 0.985
@@ -487,7 +544,7 @@ export function scanIpoUniverse({
   minTurnoverRupees = 20_000_000,
   minCleanliness = 'auto',
   minQuantScore = 65,
-  topAllLimit = 36,
+  topAllLimit = 100,
   extraMatches = [],
   scannedAt = Date.now()
 } = {}) {
@@ -536,7 +593,10 @@ export function scanIpoUniverse({
 
   for (const { inst, clean, info, sector } of ipoRaw) {
     universeCountsByYear[info.ipoYear] = (universeCountsByYear[info.ipoYear] ?? 0) + 1;
-    infoBySymbol.set(inst.symbol, info);
+    const d1h = clean[0]?.high ?? null;
+    const lastC = clean[clean.length - 1]?.close ?? null;
+    const d1Diff = d1h > 0 && lastC != null ? round(((lastC - d1h) / d1h) * 100, 1) : null;
+    infoBySymbol.set(inst.symbol, { ...info, day1High: round(d1h), diffFromDay1HighPct: d1Diff });
     const eligCheck = checkIpoEligibility(clean, { minTurnoverRupees, minPrice: 20 });
     if (eligCheck.ok) eligibleCount += 1;
 
@@ -549,7 +609,10 @@ export function scanIpoUniverse({
     });
 
     for (const m of matches) {
-      if ((m.indicators?.cleanliness ?? 0) >= cleanFloor && m.quantScore >= minQuantScore) {
+      const reqClean = explicitClean != null && Number.isFinite(explicitClean)
+        ? explicitClean
+        : (m.strategyKey === 'IPO_DAY1_RANGE' ? 0 : cleanFloor);
+      if ((m.indicators?.cleanliness ?? 0) >= reqClean && m.quantScore >= minQuantScore) {
         allMatches.push(m);
       }
     }
@@ -573,7 +636,9 @@ export function scanIpoUniverse({
         ...(m.indicators ?? {}),
         listingDate: info.listingDate,
         ipoYear: info.ipoYear,
-        listedSessions: info.listedSessions
+        listedSessions: info.listedSessions,
+        day1High: info.day1High,
+        diffFromDay1HighPct: info.diffFromDay1HighPct
       }
     });
   }
@@ -625,6 +690,7 @@ export function scanIpoUniverse({
     totalIpoUniverse: ipoRaw.length,
     eligibleCount,
     totalHits: topAll.length,
+    day1RangeCount: countsByStrategy.IPO_DAY1_RANGE ?? 0,
     rawHits: allMatches.length,
     years,
     universeCountsByYear,
@@ -633,6 +699,6 @@ export function scanIpoUniverse({
     catalog: fullCatalog,
     topAll,
     byYear,
-    matches: allMatches.slice(0, 180)
+    matches: allMatches.slice(0, 300)
   };
 }

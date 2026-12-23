@@ -2799,10 +2799,10 @@ function exportStrategiesCsv() {
   const rows = filteredStrategyRows();
   if (!rows.length) { toast('No strategy setups to export.'); return; }
   const isIpo = state.strategyCategory === 'IPO';
-  const headers = ['Symbol', 'Strategy', 'Category', 'Pattern', 'Sector', 'QuantScore', 'Tier', 'Stage', 'Clean%', 'VolRatio', 'Close', '1D%', '20D%', 'TurnoverCr', ...(isIpo ? ['IPOYear', 'ListingDate', 'ListedSessions'] : []), 'Date'];
+  const headers = ['Symbol', 'Strategy', 'Category', 'Pattern', 'Sector', 'QuantScore', 'Tier', 'Stage', 'Clean%', 'VolRatio', 'Close', '1D%', '20D%', 'TurnoverCr', ...(isIpo ? ['IPOYear', 'ListingDate', 'ListedSessions', 'Day1High', 'VsDay1High%'] : []), 'Date'];
   const rowArrays = rows.map((r) => {
     const ind = r.indicators ?? {};
-    return [r.symbol, r.strategy, r.category, r.pattern, r.sector ?? ind.sector, r.quantScore ?? r.rankScore, r.classification, r.stage, ind.cleanliness, ind.volRatio, ind.close, ind.dailyPct, ind.ret20d, ind.turnoverCr, ...(isIpo ? [r.ipoYear ?? ind.ipoYear ?? '', r.listingDate ?? ind.listingDate ?? '', r.listedSessions ?? ind.listedSessions ?? ''] : []), ind.date];
+    return [r.symbol, r.strategy, r.category, r.pattern, r.sector ?? ind.sector, r.quantScore ?? r.rankScore, r.classification, r.stage, ind.cleanliness, ind.volRatio, ind.close, ind.dailyPct, ind.ret20d, ind.turnoverCr, ...(isIpo ? [r.ipoYear ?? ind.ipoYear ?? '', r.listingDate ?? ind.listingDate ?? '', r.listedSessions ?? ind.listedSessions ?? '', ind.day1High ?? '', ind.diffFromDay1HighPct ?? ''] : []), ind.date];
   });
   const dateTag = state.cashStrategies?.latestCandleDate || state.exportStatus?.dataDate || new Date().toISOString().slice(0, 10);
   const tag = isIpo ? `ipo-${String(state.ipoYearFilter ?? 'all').toLowerCase()}` : state.activeStrategyKey.toLowerCase();
@@ -2864,10 +2864,11 @@ function renderCashStrategies() {
         <div class="strategies-strip-group">
           <span>IPO UNIVERSE: <strong>${number.format(ipo.totalIpoUniverse ?? 0)}</strong> (${escapeHtml(yearBreakdown || 'none')})</span>
           <span>ELIGIBLE LIQUID: <strong>${number.format(ipo.eligibleCount ?? 0)}</strong></span>
-          <span>LISTED AFTER: <strong>${escapeHtml(ipo.cutoffDate ?? '—')}</strong></span>
+          <span>DAY-1 HIGH ±20%: <strong class="up">${number.format(ipo.day1RangeCount ?? 0)}</strong></span>
         </div>
         <div class="strategies-strip-group">
-          <span>IPO HITS: <strong class="up">${number.format(ipo.totalHits ?? 0)}</strong></span>
+          <span>LISTED AFTER: <strong>${escapeHtml(ipo.cutoffDate ?? '—')}</strong></span>
+          <span>TOTAL HITS: <strong class="up">${number.format(ipo.totalHits ?? 0)}</strong></span>
         </div>
       `;
     } else {
@@ -2900,7 +2901,10 @@ function renderCashStrategies() {
     const ind = r.indicators ?? {};
     const isConfirmed = r.stage === 'BREAKOUT_CONFIRMED' || r.stage === 'CONTINUATION';
     const sector = r.sector || r.businessTheme || 'NSE Equity';
-    const spec = r.isIpo ? `Listed ${r.listingDate ?? ind.listingDate ?? ''} (${r.listedSessions ?? ind.listedSessions ?? '—'}d) · ${r.pattern ?? 'IPO Setup'}` : (r.businessSpecialization || r.pattern || 'Daily setup');
+    const d1Info = r.isIpo && ind.day1High != null
+      ? `Day-1 High ${price(ind.day1High)} (${formatSignedPct(ind.diffFromDay1HighPct)}) · `
+      : '';
+    const spec = r.isIpo ? `${d1Info}Listed ${r.listingDate ?? ind.listingDate ?? ''} (${r.listedSessions ?? ind.listedSessions ?? '—'}d)` : (r.businessSpecialization || r.pattern || 'Daily setup');
     const daily = Number(ind.dailyPct);
     const ret20 = Number(ind.ret20d);
     const stageText = String(r.stage ?? 'READY').replace('BREAKOUT_', '').replace(/_/g, ' ');

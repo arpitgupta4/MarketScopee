@@ -96,3 +96,49 @@ test('scanDailyStrategiesUniverse includes ipo report alongside standard 21 stra
   assert.equal(scan.ipo.totalIpoUniverse, 1);
   assert.ok(scan.ipo.byYear['2026']?.some((r) => r.symbol === 'NEWIPO'));
 });
+
+test('ipo-scanner surfaces IPOs within ±20% of 1st-day candle high (even brand-new 7-day quiet IPOs) and excludes outside ±20%', () => {
+  // Brand new 7-session IPO peaking at 500 on Day 1 and consolidating quietly at 425 (-15% off Day-1 High)
+  const day1NearBelow = [
+    { timestamp: '2026-12-10', open: 460, high: 500, low: 455, close: 485, volume: 900_000 },
+    ...makeSeries('2026-12-11', 6, () => 425, () => 300_000)
+  ];
+  // IPO at 560 (+12% above Day-1 High 500) -> inside ±20%
+  const day1NearAbove = [
+    { timestamp: '2026-11-10', open: 460, high: 500, low: 455, close: 485, volume: 900_000 },
+    ...makeSeries('2026-11-11', 15, (i) => 495 + i * 4.3, () => 350_000)
+  ];
+  day1NearAbove[day1NearAbove.length - 1].close = 560;
+  // IPO dropped to 350 (-30% below Day-1 High 500) -> outside ±20%
+  const day1FarBelow = [
+    { timestamp: '2026-10-10', open: 460, high: 500, low: 455, close: 485, volume: 900_000 },
+    ...makeSeries('2026-10-11', 15, () => 350, () => 350_000)
+  ];
+
+  const report = scanIpoUniverse({
+    instruments: [
+      { symbol: 'D1BELOW', displayName: 'Day1 Below', instrumentKey: 'NSE_EQ|D1BELOW', sector: 'IT' },
+      { symbol: 'D1ABOVE', displayName: 'Day1 Above', instrumentKey: 'NSE_EQ|D1ABOVE', sector: 'IT' },
+      { symbol: 'D1FAR', displayName: 'Day1 Far', instrumentKey: 'NSE_EQ|D1FAR', sector: 'IT' }
+    ],
+    candlesByKey: new Map([
+      ['NSE_EQ|D1BELOW', day1NearBelow],
+      ['NSE_EQ|D1ABOVE', day1NearAbove],
+      ['NSE_EQ|D1FAR', day1FarBelow]
+    ]),
+    historyStartDate: '2025-01-01',
+    minTurnoverRupees: 20_000_000,
+    minCleanliness: 'auto',
+    minQuantScore: 65
+  });
+
+  const d1Hits = (report.matches ?? []).filter((m) => m.strategyKey === 'IPO_DAY1_RANGE');
+  const belowHit = d1Hits.find((m) => m.symbol === 'D1BELOW');
+  const aboveHit = d1Hits.find((m) => m.symbol === 'D1ABOVE');
+  assert.ok(belowHit, 'Expected 7-day IPO at -15% off Day-1 High to qualify');
+  assert.equal(belowHit.indicators.day1High, 500);
+  assert.equal(belowHit.indicators.diffFromDay1HighPct, -15);
+  assert.ok(aboveHit, 'Expected IPO at +12% off Day-1 High to qualify');
+  assert.equal(aboveHit.indicators.diffFromDay1HighPct, 12);
+  assert.ok(!d1Hits.some((m) => m.symbol === 'D1FAR'), 'IPO -30% below Day-1 High must not match ±20% Day-1 range');
+});

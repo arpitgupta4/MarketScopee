@@ -334,7 +334,7 @@ const featuredSymbols = new Set([
   ...cashSignals.map((r) => r.symbol),
   ...cashIntradayRows.map((r) => r.symbol),
   ...(strategies.topAll ?? []).slice(0, 20).map((r) => r.symbol),
-  ...(strategies.ipo?.topAll ?? []).slice(0, 15).map((r) => r.symbol),
+  ...(strategies.ipo?.topAll ?? []).slice(0, 35).map((r) => r.symbol),
   ...fnoSignals.slice(0, 18).map((r) => r.symbol)
 ]);
 

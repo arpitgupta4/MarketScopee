@@ -1145,10 +1145,10 @@ function exportWorkbook({ scope = 'all', strategyReport = null, strategyKey = 'A
     const stratSheet = {
       name: isIpoScope ? 'IPO_Strategies' : 'Strategies',
       rows: [
-        ['Symbol', 'Strategy', 'Category', 'Pattern', 'Sector', 'QuantScore', 'Tier', 'Stage', 'Clean%', 'VolRatio', 'Close', '1D%', '20D%', 'TurnoverCr', 'IPOYear', 'ListingDate', 'Date'],
+        ['Symbol', 'Strategy', 'Category', 'Pattern', 'Sector', 'QuantScore', 'Tier', 'Stage', 'Clean%', 'VolRatio', 'Close', '1D%', '20D%', 'TurnoverCr', 'IPOYear', 'ListingDate', 'Day1High', 'VsDay1High%', 'Date'],
         ...list.map((r) => {
           const ind = r.indicators ?? {};
-          return [r.symbol, r.strategy, r.category, r.pattern, r.sector ?? ind.sector, r.quantScore ?? r.rankScore, r.classification, r.stage, ind.cleanliness, ind.volRatio, ind.close, ind.dailyPct, ind.ret20d, ind.turnoverCr, r.ipoYear ?? ind.ipoYear ?? '', r.listingDate ?? ind.listingDate ?? '', ind.date];
+          return [r.symbol, r.strategy, r.category, r.pattern, r.sector ?? ind.sector, r.quantScore ?? r.rankScore, r.classification, r.stage, ind.cleanliness, ind.volRatio, ind.close, ind.dailyPct, ind.ret20d, ind.turnoverCr, r.ipoYear ?? ind.ipoYear ?? '', r.listingDate ?? ind.listingDate ?? '', ind.day1High ?? '', ind.diffFromDay1HighPct ?? '', ind.date];
         })
       ]
     };
