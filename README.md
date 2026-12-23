@@ -97,7 +97,8 @@ MarketScope
 
 8. **Strategies (`#strategies`)**
    - Daily timeframe, **buy-only** pattern library running **21 detectors** across stored OHLCV history (with optional live-session quote blend).
-   - Filters by Category (`Pre-breakout & Coils`, `Breakouts & Leaders`, `Pullbacks & Reversals`), Quant Score (`55+` to `85+`), multi-horizon Chart Cleanliness (`Auto`, `40%+` to `75%+`), and Flexible/Strict universe rules (`₹10 Cr+` turnover floor).
+   - Filters by Category (`Pre-breakout & Coils`, `Breakouts & Leaders`, `Pullbacks & Reversals`, **`IPO`**), Quant Score (`55+` to `85+`), multi-horizon Chart Cleanliness (`Auto`, `40%+` to `75%+`), and Flexible/Strict universe rules (`₹10 Cr+` turnover floor).
+   - **Dynamic IPO Scanner (`backend/src/ipo-scanner.mjs`):** Automatically classifies post-backfill listings (`2025`, `2026`, and any future `2027+` year) from `>= 12` trading sessions onward, with year-by-year pills (`All IPOs`, `2026`, `2025`, ...) and 4 dedicated IPO setups (`IPO High Breakout`, `IPO Base Breakout`, `IPO Tight Coil`, `Post-IPO Pullback`) plus classic strategy hits on IPO stocks.
 
 9. **Hit-Rate & Log (`#backtest`)**
    - Captures live snapshots (`Snapshot today`) and runs local zero-API historical backtests (`Backtest to log`) from any chosen start date.

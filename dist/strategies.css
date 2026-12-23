@@ -24,6 +24,10 @@
 .strategy-pat-chip.active{border-color:#62d9ac;background:rgba(98,217,172,.12);color:#8af0c9}
 .strategy-pat-chip b{color:var(--subtle);font-weight:600}
 .strategy-pat-chip.active b{color:#7fe3b9}
+.strategy-pat-chip.ipo-year-chip{border-color:#2a3e5f;background:#101a2a;color:#bfd3f7}
+.strategy-pat-chip.ipo-year-chip.active{border-color:#8ea4ff;background:rgba(142,164,255,.16);color:#dce4ff}
+.strategy-pat-chip.ipo-year-chip.active b{color:#9fb6ff}
+.strategies-chip-sep{width:1px;height:18px;background:rgba(91,113,166,.35);margin:0 .18rem}
 .strategies-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
 .strategy-card{position:relative;display:grid;min-width:0;overflow:hidden;gap:.65rem;padding:1.05rem 1.1rem;border:1px solid #243247;border-radius:11px;background:linear-gradient(160deg,rgba(20,30,45,.96),rgba(12,18,28,.99));color:var(--text);text-align:left;cursor:pointer;content-visibility:auto;contain-intrinsic-size:1px 160px;transition:border-color .15s ease,background .15s ease,transform .15s ease}
 .strategy-card:hover{border-color:#5f84cc;background:#162235;transform:translateY(-1px)}

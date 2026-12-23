@@ -224,10 +224,12 @@ const candlesByKey = store.listDailyCandleSeriesSince('1900-01-01');
 const instruments = store.listMappedUniverse();
 const benchmarkKey = 'NSE_INDEX|Nifty 50';
 const benchmarkCandles = candlesByKey.get(benchmarkKey) ?? store.dailyCandles(benchmarkKey, 260);
+const historyStartDate = store.setting('cash_history_start')?.value ?? '2025-01-01';
 const strategies = scanDailyStrategiesUniverse({
   instruments,
   candlesByKey,
   benchmarkCandles,
+  historyStartDate,
   perStrategyLimit: 24,
   topAllLimit: 40,
   minCleanliness: 'auto',
@@ -332,6 +334,7 @@ const featuredSymbols = new Set([
   ...cashSignals.map((r) => r.symbol),
   ...cashIntradayRows.map((r) => r.symbol),
   ...(strategies.topAll ?? []).slice(0, 20).map((r) => r.symbol),
+  ...(strategies.ipo?.topAll ?? []).slice(0, 15).map((r) => r.symbol),
   ...fnoSignals.slice(0, 18).map((r) => r.symbol)
 ]);
 

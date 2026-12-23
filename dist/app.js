@@ -1,4 +1,4 @@
-const state = { stockQuotes: [], indexQuotes: [], quotes: [], selected: null, timer: null, signals: [], btst: [], signalStatus: null, signalLimit: 10, activeView: 'overview', overviewIndexes: null, exportStatus: null, watchlist: [], watchlistLoaded: false, watchChangeSort: null, watchSearchTimer: null, cashSummary: null, cashResults: [], cashQuery: '', cashSearchTimer: null, cashLoaded: false, cashTreeOpen: new Map(), cashSignals: [], cashSignalStatus: null, cashIntraday: { rows: [], meta: null, scanning: false }, intradayFilter: 'ALL', intradayMinRvol: 0, intradaySearch: '', intradayAutoRefresh: true, intradaySound: false, intradayView: 'cards', intradaySort: { col: 'rankScore', dir: 'desc' }, intradaySeenTop: new Set(), cashStrategies: null, strategyCategory: 'ALL', activeStrategyKey: 'ALL', strategiesMinTurnover: 10, strategiesMinClean: 'auto', strategiesMinScore: 65, strategiesStrict: 0, strategiesSearch: '', cashHistorySettings: null, cashHistoryStatus: null, cashHistoryBackfillRequested: false, cashChart: null, cashChartRequest: 0, analysis: null, analysisReq: 0, analysisSuggestions: [], analysisSearchTimer: null, stockFields: null, deleteSuggestions: [], deleteSearchTimer: null, fundamentals: null, fundamentalsReq: 0, fundamentalSuggestions: [], fundamentalSearchTimer: null, chainReq: 0, news: [], newsStatus: null, newsSearchTimer: null, fiiDii: [], fiiDiiStatus: null, fiiDiiStarted: false, breadth: null, breadthMode: 'industries', breadthSelectedGroup: null, breadthDragging: false, backtest: null, backtestMode: 'cash', backtestReq: 0, signalHistory: null, historyReq: 0, historyExpandedDates: new Set(), historyShowAllDays: false, autoScan: null, pins: [], pinnedItems: [], pinnedOnly: false, alerts: [], lastSeenAlertAt: 0, serviceStopped: false };
+const state = { stockQuotes: [], indexQuotes: [], quotes: [], selected: null, timer: null, signals: [], btst: [], signalStatus: null, signalLimit: 10, activeView: 'overview', overviewIndexes: null, exportStatus: null, watchlist: [], watchlistLoaded: false, watchChangeSort: null, watchSearchTimer: null, cashSummary: null, cashResults: [], cashQuery: '', cashSearchTimer: null, cashLoaded: false, cashTreeOpen: new Map(), cashSignals: [], cashSignalStatus: null, cashIntraday: { rows: [], meta: null, scanning: false }, intradayFilter: 'ALL', intradayMinRvol: 0, intradaySearch: '', intradayAutoRefresh: true, intradaySound: false, intradayView: 'cards', intradaySort: { col: 'rankScore', dir: 'desc' }, intradaySeenTop: new Set(), cashStrategies: null, strategyCategory: 'ALL', activeStrategyKey: 'ALL', ipoYearFilter: 'ALL', ipoPatternKey: 'ALL', strategiesMinTurnover: 10, strategiesMinClean: 'auto', strategiesMinScore: 65, strategiesStrict: 0, strategiesSearch: '', cashHistorySettings: null, cashHistoryStatus: null, cashHistoryBackfillRequested: false, cashChart: null, cashChartRequest: 0, analysis: null, analysisReq: 0, analysisSuggestions: [], analysisSearchTimer: null, stockFields: null, deleteSuggestions: [], deleteSearchTimer: null, fundamentals: null, fundamentalsReq: 0, fundamentalSuggestions: [], fundamentalSearchTimer: null, chainReq: 0, news: [], newsStatus: null, newsSearchTimer: null, fiiDii: [], fiiDiiStatus: null, fiiDiiStarted: false, breadth: null, breadthMode: 'industries', breadthSelectedGroup: null, breadthDragging: false, backtest: null, backtestMode: 'cash', backtestReq: 0, signalHistory: null, historyReq: 0, historyExpandedDates: new Set(), historyShowAllDays: false, autoScan: null, pins: [], pinnedItems: [], pinnedOnly: false, alerts: [], lastSeenAlertAt: 0, serviceStopped: false };
 const renderSignatures = new Map();
 function changedRender(key, signature) {
   const prev = renderSignatures.get(key);
@@ -2346,7 +2346,10 @@ async function exportSignals(forcedScope = null, triggerBtn = null) {
   try {
     const qs = new URLSearchParams({ scope });
     if (scope === 'strategies') {
-      qs.set('strategyKey', state.activeStrategyKey ?? 'ALL');
+      const stratKey = state.strategyCategory === 'IPO'
+        ? (state.ipoYearFilter && state.ipoYearFilter !== 'ALL' ? `IPO:${state.ipoYearFilter}` : 'IPO')
+        : (state.activeStrategyKey ?? 'ALL');
+      qs.set('strategyKey', stratKey);
       qs.set('minTurnoverCr', String(state.strategiesMinTurnover ?? 10));
       qs.set('minCleanliness', String(state.strategiesMinClean ?? 'auto'));
       qs.set('minQuantScore', String(state.strategiesMinScore ?? 65));
@@ -2736,7 +2739,8 @@ const strategyCategories = [
   { key: 'ALL', label: 'All Top Setups', cats: null },
   { key: 'COILS', label: 'Pre-breakout & Coils', cats: ['Pre-breakout', 'Volatility expansion'] },
   { key: 'BREAKOUTS', label: 'Breakouts & Leaders', cats: ['Breakout', 'Early leadership', 'Early momentum', 'Trend initiation', 'Explosive momentum', 'Relative momentum', 'Event momentum'] },
-  { key: 'PULLBACKS', label: 'Pullbacks & Reversals', cats: ['Continuation', 'Reversal', 'Confirmation'] }
+  { key: 'PULLBACKS', label: 'Pullbacks & Reversals', cats: ['Continuation', 'Reversal', 'Confirmation'] },
+  { key: 'IPO', label: 'IPO', cats: null, isIpo: true }
 ];
 function strategyGroupKeys(data, groupKey) {
   const group = strategyCategories.find((g) => g.key === groupKey);
@@ -2746,6 +2750,7 @@ function strategyGroupKeys(data, groupKey) {
 }
 function strategyGroupCount(data, groupKey) {
   if (!data) return 0;
+  if (groupKey === 'IPO') return data.ipo?.totalHits ?? 0;
   if (groupKey === 'ALL') return data.topAll?.length ?? 0;
   const counts = data.counts ?? {};
   return strategyGroupKeys(data, groupKey).reduce((sum, key) => sum + (counts[key] ?? 0), 0);
@@ -2754,7 +2759,24 @@ function filteredStrategyRows() {
   const data = state.cashStrategies;
   if (!data) return [];
   let source = [];
-  if (state.activeStrategyKey !== 'ALL') {
+  if (state.strategyCategory === 'IPO') {
+    const ipo = data.ipo ?? {};
+    const yr = state.ipoYearFilter ?? 'ALL';
+    const pat = state.ipoPatternKey ?? 'ALL';
+    if (pat === 'ALL') {
+      source = (yr === 'ALL' ? ipo.topAll : ipo.byYear?.[yr]) ?? [];
+    } else {
+      const seen = new Set();
+      source = [];
+      for (const row of (ipo.matches ?? [])) {
+        if (yr !== 'ALL' && row.ipoYear !== yr) continue;
+        if (row.strategyKey !== pat) continue;
+        if (seen.has(row.symbol)) continue;
+        seen.add(row.symbol);
+        source.push(row);
+      }
+    }
+  } else if (state.activeStrategyKey !== 'ALL') {
     source = data.byStrategy?.[state.activeStrategyKey] ?? [];
   } else if (state.strategyCategory === 'ALL') {
     source = data.topAll ?? [];
@@ -2771,18 +2793,20 @@ function filteredStrategyRows() {
   }
   const q = state.strategiesSearch.trim().toLowerCase();
   if (!q) return source;
-  return source.filter((r) => `${r.symbol} ${r.displayName} ${r.strategy} ${r.pattern} ${r.category ?? ''} ${r.sector ?? ''} ${r.stage ?? ''} ${r.classification ?? ''} ${r.businessTheme}`.toLowerCase().includes(q));
+  return source.filter((r) => `${r.symbol} ${r.displayName} ${r.strategy} ${r.pattern} ${r.category ?? ''} ${r.sector ?? ''} ${r.stage ?? ''} ${r.classification ?? ''} ${r.businessTheme} ${r.ipoYear ?? ''} ${r.listingDate ?? ''}`.toLowerCase().includes(q));
 }
 function exportStrategiesCsv() {
   const rows = filteredStrategyRows();
   if (!rows.length) { toast('No strategy setups to export.'); return; }
-  const headers = ['Symbol', 'Strategy', 'Category', 'Pattern', 'Sector', 'QuantScore', 'Tier', 'Stage', 'Clean%', 'RSI14', 'VolRatio', 'Close', '1D%', '20D%', 'RS20%', 'TurnoverCr', 'Date'];
+  const isIpo = state.strategyCategory === 'IPO';
+  const headers = ['Symbol', 'Strategy', 'Category', 'Pattern', 'Sector', 'QuantScore', 'Tier', 'Stage', 'Clean%', 'VolRatio', 'Close', '1D%', '20D%', 'TurnoverCr', ...(isIpo ? ['IPOYear', 'ListingDate', 'ListedSessions'] : []), 'Date'];
   const rowArrays = rows.map((r) => {
     const ind = r.indicators ?? {};
-    return [r.symbol, r.strategy, r.category, r.pattern, r.sector ?? ind.sector, r.quantScore ?? r.rankScore, r.classification, r.stage, ind.cleanliness, ind.rsi14, ind.volRatio, ind.close, ind.dailyPct, ind.ret20d, ind.rs20d, ind.turnoverCr, ind.date];
+    return [r.symbol, r.strategy, r.category, r.pattern, r.sector ?? ind.sector, r.quantScore ?? r.rankScore, r.classification, r.stage, ind.cleanliness, ind.volRatio, ind.close, ind.dailyPct, ind.ret20d, ind.turnoverCr, ...(isIpo ? [r.ipoYear ?? ind.ipoYear ?? '', r.listingDate ?? ind.listingDate ?? '', r.listedSessions ?? ind.listedSessions ?? ''] : []), ind.date];
   });
   const dateTag = state.cashStrategies?.latestCandleDate || state.exportStatus?.dataDate || new Date().toISOString().slice(0, 10);
-  downloadCsvFile(`daily-strategies-${state.activeStrategyKey.toLowerCase()}-${dateTag}.csv`, headers, rowArrays);
+  const tag = isIpo ? `ipo-${String(state.ipoYearFilter ?? 'all').toLowerCase()}` : state.activeStrategyKey.toLowerCase();
+  downloadCsvFile(`daily-strategies-${tag}-${dateTag}.csv`, headers, rowArrays);
 }
 function renderCashStrategies() {
   const data = state.cashStrategies;
@@ -2798,56 +2822,97 @@ function renderCashStrategies() {
 
   const patChips = $('#strategies-pattern-chips');
   if (patChips && data) {
-    const allowedSet = new Set(strategyGroupKeys(data, state.strategyCategory));
-    const allowed = (data.catalog ?? [])
-      .filter((c) => allowedSet.has(c.key))
-      .map((c) => ({ ...c, cleanLabel: String(c.label).replace(/^\d+\.\s*/, ''), hitCount: counts[c.key] ?? 0 }))
-      .filter((c) => c.hitCount > 0 || c.key === state.activeStrategyKey);
-    if (!allowed.some((c) => c.key === state.activeStrategyKey)) state.activeStrategyKey = 'ALL';
-    const topCount = state.strategyCategory === 'ALL' ? (data.topAll?.length ?? 0) : strategyGroupCount(data, state.strategyCategory);
-    const allLabel = state.strategyCategory === 'ALL' ? 'Top Quant Picks' : 'All in Category';
-    patChips.innerHTML = `<button type="button" class="strategy-pat-chip ${state.activeStrategyKey === 'ALL' ? 'active' : ''}" data-strategy-pat="ALL"><span>${escapeHtml(allLabel)}</span><b>${number.format(topCount)}</b></button>` +
-      allowed.map((c) => `<button type="button" class="strategy-pat-chip ${state.activeStrategyKey === c.key ? 'active' : ''}" data-strategy-pat="${escapeHtml(c.key)}"><span>${escapeHtml(c.cleanLabel)}</span><b>${number.format(c.hitCount)}</b></button>`).join('');
+    if (state.strategyCategory === 'IPO') {
+      const ipo = data.ipo ?? {};
+      const years = ipo.years ?? [];
+      if (state.ipoYearFilter !== 'ALL' && !years.includes(state.ipoYearFilter)) state.ipoYearFilter = 'ALL';
+      const yrMatches = (ipo.matches ?? []).filter((m) => state.ipoYearFilter === 'ALL' || m.ipoYear === state.ipoYearFilter);
+      const patCounts = new Map();
+      for (const m of yrMatches) patCounts.set(m.strategyKey, (patCounts.get(m.strategyKey) ?? 0) + 1);
+      const patDefs = (ipo.catalog ?? []).filter((c) => (patCounts.get(c.key) ?? 0) > 0 || c.key === state.ipoPatternKey);
+      if (state.ipoPatternKey !== 'ALL' && !patDefs.some((c) => c.key === state.ipoPatternKey)) state.ipoPatternKey = 'ALL';
+
+      const yearHtml = `<button type="button" class="strategy-pat-chip ipo-year-chip ${state.ipoYearFilter === 'ALL' ? 'active' : ''}" data-ipo-year="ALL"><span>All IPOs</span><b>${number.format(ipo.totalHits ?? 0)}</b></button>`
+        + years.map((yr) => `<button type="button" class="strategy-pat-chip ipo-year-chip ${state.ipoYearFilter === yr ? 'active' : ''}" data-ipo-year="${escapeHtml(yr)}" title="${number.format(ipo.universeCountsByYear?.[yr] ?? 0)} mapped ${escapeHtml(yr)} listings"><span>${escapeHtml(yr)} IPOs</span><b>${number.format(ipo.countsByYear?.[yr] ?? 0)}</b></button>`).join('');
+      const patHtml = patDefs.length
+        ? `<span class="strategies-chip-sep" aria-hidden="true"></span>`
+          + `<button type="button" class="strategy-pat-chip ${state.ipoPatternKey === 'ALL' ? 'active' : ''}" data-ipo-pat="ALL"><span>All IPO Setups</span><b>${number.format(state.ipoYearFilter === 'ALL' ? (ipo.totalHits ?? 0) : (ipo.countsByYear?.[state.ipoYearFilter] ?? 0))}</b></button>`
+          + patDefs.map((c) => `<button type="button" class="strategy-pat-chip ${state.ipoPatternKey === c.key ? 'active' : ''}" data-ipo-pat="${escapeHtml(c.key)}"><span>${escapeHtml(String(c.label).replace(/^\d+\.\s*/, ''))}</span><b>${number.format(patCounts.get(c.key) ?? 0)}</b></button>`).join('')
+        : '';
+      patChips.innerHTML = yearHtml + patHtml;
+    } else {
+      const allowedSet = new Set(strategyGroupKeys(data, state.strategyCategory));
+      const allowed = (data.catalog ?? [])
+        .filter((c) => allowedSet.has(c.key))
+        .map((c) => ({ ...c, cleanLabel: String(c.label).replace(/^\d+\.\s*/, ''), hitCount: counts[c.key] ?? 0 }))
+        .filter((c) => c.hitCount > 0 || c.key === state.activeStrategyKey);
+      if (!allowed.some((c) => c.key === state.activeStrategyKey)) state.activeStrategyKey = 'ALL';
+      const topCount = state.strategyCategory === 'ALL' ? (data.topAll?.length ?? 0) : strategyGroupCount(data, state.strategyCategory);
+      const allLabel = state.strategyCategory === 'ALL' ? 'Top Quant Picks' : 'All in Category';
+      patChips.innerHTML = `<button type="button" class="strategy-pat-chip ${state.activeStrategyKey === 'ALL' ? 'active' : ''}" data-strategy-pat="ALL"><span>${escapeHtml(allLabel)}</span><b>${number.format(topCount)}</b></button>` +
+        allowed.map((c) => `<button type="button" class="strategy-pat-chip ${state.activeStrategyKey === c.key ? 'active' : ''}" data-strategy-pat="${escapeHtml(c.key)}"><span>${escapeHtml(c.cleanLabel)}</span><b>${number.format(c.hitCount)}</b></button>`).join('');
+    }
   }
 
   const strip = $('#strategies-market-strip');
   if (strip && data) {
-    const b50 = data.marketBreadth50;
-    const mScore = data.marketScore;
-    const topSectors = (data.topSectors ?? []).slice(0, 4);
-    strip.hidden = false;
-    strip.innerHTML = `
-      <div class="strategies-strip-group">
-        <span>MARKET BREADTH >50EMA: <strong class="${(b50 ?? 0) >= 55 ? 'up' : 'down'}">${b50 == null ? '—' : `${b50}%`}</strong></span>
-        <span>REGIME SCORE: <strong>${mScore ?? '—'}/10</strong></span>
-      </div>
-      <div class="strategies-strip-group">
-        <span>LEADING SECTORS:</span>
-        ${topSectors.map((s) => `<button type="button" class="strategies-sector-chip" data-sector-filter="${escapeHtml(s.sector)}">${escapeHtml(s.sector)} <b>${s.percentile}pct</b></button>`).join('')}
-      </div>
-    `;
+    if (state.strategyCategory === 'IPO' && data.ipo) {
+      const ipo = data.ipo;
+      const yearBreakdown = (ipo.years ?? []).map((yr) => `${yr}: ${number.format(ipo.universeCountsByYear?.[yr] ?? 0)}`).join(' · ');
+      strip.hidden = false;
+      strip.innerHTML = `
+        <div class="strategies-strip-group">
+          <span>IPO UNIVERSE: <strong>${number.format(ipo.totalIpoUniverse ?? 0)}</strong> (${escapeHtml(yearBreakdown || 'none')})</span>
+          <span>ELIGIBLE LIQUID: <strong>${number.format(ipo.eligibleCount ?? 0)}</strong></span>
+          <span>LISTED AFTER: <strong>${escapeHtml(ipo.cutoffDate ?? '—')}</strong></span>
+        </div>
+        <div class="strategies-strip-group">
+          <span>IPO HITS: <strong class="up">${number.format(ipo.totalHits ?? 0)}</strong></span>
+        </div>
+      `;
+    } else {
+      const b50 = data.marketBreadth50;
+      const mScore = data.marketScore;
+      const topSectors = (data.topSectors ?? []).slice(0, 4);
+      strip.hidden = false;
+      strip.innerHTML = `
+        <div class="strategies-strip-group">
+          <span>MARKET BREADTH >50EMA: <strong class="${(b50 ?? 0) >= 55 ? 'up' : 'down'}">${b50 == null ? '—' : `${b50}%`}</strong></span>
+          <span>REGIME SCORE: <strong>${mScore ?? '—'}/10</strong></span>
+        </div>
+        <div class="strategies-strip-group">
+          <span>LEADING SECTORS:</span>
+          ${topSectors.map((s) => `<button type="button" class="strategies-sector-chip" data-sector-filter="${escapeHtml(s.sector)}">${escapeHtml(s.sector)} <b>${s.percentile}pct</b></button>`).join('')}
+        </div>
+      `;
+    }
   }
 
   if (!data) return;
-  $('#strategies-meta').textContent = `${number.format(data.evaluated)} stocks · ${number.format(totalAll)} hits · ${data.latestCandleDate ?? 'latest'}${data.liveBlendedCount ? ` · ${data.liveBlendedCount} live` : ''}`;
+  if (state.strategyCategory === 'IPO' && data.ipo) {
+    $('#strategies-meta').textContent = `${number.format(data.ipo.eligibleCount ?? 0)} liquid IPOs (${number.format(data.ipo.totalIpoUniverse ?? 0)} total) · ${number.format(data.ipo.totalHits ?? 0)} hits · ${data.latestCandleDate ?? 'latest'}`;
+  } else {
+    $('#strategies-meta').textContent = `${number.format(data.evaluated)} stocks · ${number.format(totalAll)} hits · ${data.latestCandleDate ?? 'latest'}${data.liveBlendedCount ? ` · ${data.liveBlendedCount} live` : ''}`;
+  }
   const rows = filteredStrategyRows();
 
   const card = (r, rank) => {
     const ind = r.indicators ?? {};
     const isConfirmed = r.stage === 'BREAKOUT_CONFIRMED' || r.stage === 'CONTINUATION';
     const sector = r.sector || r.businessTheme || 'NSE Equity';
-    const spec = r.businessSpecialization || r.pattern || 'Daily setup';
+    const spec = r.isIpo ? `Listed ${r.listingDate ?? ind.listingDate ?? ''} (${r.listedSessions ?? ind.listedSessions ?? '—'}d) · ${r.pattern ?? 'IPO Setup'}` : (r.businessSpecialization || r.pattern || 'Daily setup');
     const daily = Number(ind.dailyPct);
     const ret20 = Number(ind.ret20d);
     const stageText = String(r.stage ?? 'READY').replace('BREAKOUT_', '').replace(/_/g, ' ');
     const tierText = String(r.classification ?? 'RADAR').replace(/_/g, ' ');
+    const footerLeft = r.isIpo ? `${tierText} · IPO ${r.ipoYear ?? ind.ipoYear ?? ''}` : tierText;
     const upDown = (v) => Number.isFinite(v) ? (v >= 0 ? 'up' : 'down') : '';
-    return `<article class="cash-signal-card ${isConfirmed ? 'higher' : 'building'}" data-copy-symbol="${escapeHtml(r.symbol)}" role="button" tabindex="0" title="Click card to copy ${escapeHtml(r.symbol)}"><span class="cash-signal-card-top"><span class="cash-signal-stage" title="${escapeHtml(r.strategy)}">${escapeHtml(r.strategy.toUpperCase())}</span><span class="card-top-actions">${cardActionsHtml(r.symbol, r.exchangeToken)}<b>${r.quantScore ?? '—'}pt</b></span></span><span class="cash-signal-identity"><span><h3>${escapeHtml(r.symbol)}</h3><p class="cash-signal-company">${escapeHtml(r.displayName)}</p></span><span class="cash-signal-rank">#${String(rank + 1).padStart(2, '0')}</span></span><span class="cash-signal-theme"><span>${escapeHtml(sector)}</span><small>${escapeHtml(spec)}</small></span><span class="cash-signal-metrics"><span><small>PRICE</small><strong>${price(ind.close)}</strong></span><span><small>1D%</small><strong class="${upDown(daily)}">${formatSignedPct(ind.dailyPct)}</strong></span><span><small>20D%</small><strong class="${upDown(ret20)}">${formatSignedPct(ind.ret20d)}</strong></span><span><small>TURNOVER</small><strong>₹${number.format(ind.turnoverCr ?? 0)} Cr</strong></span></span><span class="cash-signal-footer"><span>${escapeHtml(tierText)}</span><span>${escapeHtml(stageText)}</span></span></article>`;
+    return `<article class="cash-signal-card ${isConfirmed ? 'higher' : 'building'}" data-copy-symbol="${escapeHtml(r.symbol)}" role="button" tabindex="0" title="Click card to copy ${escapeHtml(r.symbol)}"><span class="cash-signal-card-top"><span class="cash-signal-stage" title="${escapeHtml(r.strategy)}">${escapeHtml(r.strategy.toUpperCase())}</span><span class="card-top-actions">${cardActionsHtml(r.symbol, r.exchangeToken)}<b>${r.quantScore ?? '—'}pt</b></span></span><span class="cash-signal-identity"><span><h3>${escapeHtml(r.symbol)}</h3><p class="cash-signal-company">${escapeHtml(r.displayName)}</p></span><span class="cash-signal-rank">#${String(rank + 1).padStart(2, '0')}</span></span><span class="cash-signal-theme"><span>${escapeHtml(sector)}</span><small>${escapeHtml(spec)}</small></span><span class="cash-signal-metrics"><span><small>PRICE</small><strong>${price(ind.close)}</strong></span><span><small>1D%</small><strong class="${upDown(daily)}">${formatSignedPct(ind.dailyPct)}</strong></span><span><small>20D%</small><strong class="${upDown(ret20)}">${formatSignedPct(ind.ret20d)}</strong></span><span><small>TURNOVER</small><strong>₹${number.format(ind.turnoverCr ?? 0)} Cr</strong></span></span><span class="cash-signal-footer"><span>${escapeHtml(footerLeft)}</span><span>${escapeHtml(stageText)}</span></span></article>`;
   };
 
   $('#strategies-board').innerHTML = rows.length
     ? `<div class="cash-signal-grid">${rows.map(card).join('')}</div>`
-    : '<p class="signals-empty">No buy-side setups cleared this quant filter. Try lowering Min Score or switching Category.</p>';
+    : `<p class="signals-empty">${state.strategyCategory === 'IPO' ? 'No recent IPO setups cleared this quant filter. Try lowering Min Score (55+) or switching IPO year.' : 'No buy-side setups cleared this quant filter. Try lowering Min Score or switching Category.'}</p>`;
 }
 async function loadCashStrategies({ force = false } = {}) {
   const minTurnoverCr = state.strategiesMinTurnover;
@@ -2917,6 +2982,18 @@ $('#strategies-market-strip')?.addEventListener('click', (event) => {
   renderCashStrategies();
 });
 $('#strategies-pattern-chips')?.addEventListener('click', (event) => {
+  const ipoYr = event.target.closest('[data-ipo-year]');
+  if (ipoYr) {
+    state.ipoYearFilter = ipoYr.dataset.ipoYear;
+    renderCashStrategies();
+    return;
+  }
+  const ipoPat = event.target.closest('[data-ipo-pat]');
+  if (ipoPat) {
+    state.ipoPatternKey = ipoPat.dataset.ipoPat;
+    renderCashStrategies();
+    return;
+  }
   const chip = event.target.closest('[data-strategy-pat]');
   if (!chip) return;
   state.activeStrategyKey = chip.dataset.strategyPat;

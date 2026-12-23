@@ -130,7 +130,46 @@ function filterStrategiesDemo(data, params) {
     .sort((a, b) => (b.quantScore ?? 0) - (a.quantScore ?? 0))
     .slice(0, 24);
   const totalHits = Object.values(counts).reduce((a, b) => a + b, 0);
-  return { ...data, byStrategy, counts, topAll, totalHits };
+
+  let ipo = data.ipo ?? null;
+  if (ipo) {
+    const ipoMatches = (ipo.matches ?? []).filter(passes);
+    const dedupe = (arr, limit = 36) => {
+      const seen = new Set();
+      const out = [];
+      for (const r of arr) {
+        if (seen.has(r.symbol)) continue;
+        seen.add(r.symbol);
+        out.push(r);
+        if (out.length >= limit) break;
+      }
+      return out;
+    };
+    const byYear = {};
+    const countsByYear = {};
+    for (const yr of (ipo.years ?? [])) {
+      const best = dedupe(ipoMatches.filter((m) => m.ipoYear === yr));
+      countsByYear[yr] = best.length;
+      byYear[yr] = best;
+    }
+    const countsByStrategy = {};
+    for (const c of (ipo.catalog ?? [])) {
+      countsByStrategy[c.key] = ipoMatches.filter((m) => m.strategyKey === c.key).length;
+    }
+    const ipoTop = dedupe(ipoMatches, 36);
+    ipo = {
+      ...ipo,
+      totalHits: ipoTop.length,
+      rawHits: ipoMatches.length,
+      countsByYear,
+      countsByStrategy,
+      byYear,
+      topAll: ipoTop,
+      matches: ipoMatches
+    };
+  }
+
+  return { ...data, byStrategy, counts, topAll, totalHits, ipo };
 }
 
 function filterHistoryDemo(raw, params) {

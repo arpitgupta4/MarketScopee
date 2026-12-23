@@ -1133,20 +1133,26 @@ function exportWorkbook({ scope = 'all', strategyReport = null, strategyKey = 'A
   }
 
   if (scope === 'strategies') {
-    const list = strategyKey === 'ALL'
-      ? (strategyReport?.topAll ?? [])
-      : (strategyReport?.byStrategy?.[strategyKey] ?? []);
+    const isIpoScope = strategyKey === 'IPO' || strategyKey.startsWith('IPO:');
+    const ipoYearFilter = strategyKey.startsWith('IPO:') ? strategyKey.slice(4) : null;
+    const list = isIpoScope
+      ? (ipoYearFilter && ipoYearFilter !== 'ALL'
+          ? (strategyReport?.ipo?.byYear?.[ipoYearFilter] ?? [])
+          : (strategyReport?.ipo?.topAll ?? []))
+      : strategyKey === 'ALL'
+        ? (strategyReport?.topAll ?? [])
+        : (strategyReport?.byStrategy?.[strategyKey] ?? []);
     const stratSheet = {
-      name: 'Strategies',
+      name: isIpoScope ? 'IPO_Strategies' : 'Strategies',
       rows: [
-        ['Symbol', 'Strategy', 'Category', 'Pattern', 'Sector', 'QuantScore', 'Tier', 'Stage', 'Clean%', 'RSI14', 'VolRatio', 'Close', '1D%', '20D%', 'RS20%', 'TurnoverCr', 'Date'],
+        ['Symbol', 'Strategy', 'Category', 'Pattern', 'Sector', 'QuantScore', 'Tier', 'Stage', 'Clean%', 'VolRatio', 'Close', '1D%', '20D%', 'TurnoverCr', 'IPOYear', 'ListingDate', 'Date'],
         ...list.map((r) => {
           const ind = r.indicators ?? {};
-          return [r.symbol, r.strategy, r.category, r.pattern, r.sector ?? ind.sector, r.quantScore ?? r.rankScore, r.classification, r.stage, ind.cleanliness, ind.rsi14, ind.volRatio, ind.close, ind.dailyPct, ind.ret20d, ind.rs20d, ind.turnoverCr, ind.date];
+          return [r.symbol, r.strategy, r.category, r.pattern, r.sector ?? ind.sector, r.quantScore ?? r.rankScore, r.classification, r.stage, ind.cleanliness, ind.volRatio, ind.close, ind.dailyPct, ind.ret20d, ind.turnoverCr, r.ipoYear ?? ind.ipoYear ?? '', r.listingDate ?? ind.listingDate ?? '', ind.date];
         })
       ]
     };
-    return { filename: `${fileStem}-strategies.xlsx`, workbook: buildWorkbookXlsx([stratSheet]), freshness };
+    return { filename: `${fileStem}-${isIpoScope ? 'ipo-' : ''}strategies.xlsx`, workbook: buildWorkbookXlsx([stratSheet]), freshness };
   }
 
   const allGraded = gradeHistorySubset('all', 5_000);
@@ -1214,10 +1220,12 @@ async function buildDailyStrategyScan({
   }
 
   const benchmarkCandles = candlesByKey.get('NSE_INDEX|Nifty 50') ?? store.dailyCandles('NSE_INDEX|Nifty 50', 260);
+  const historyStartDate = store.setting('cash_history_start')?.value ?? null;
   const report = scanDailyStrategiesUniverse({
     instruments,
     candlesByKey,
     benchmarkCandles,
+    historyStartDate,
     perStrategyLimit,
     topAllLimit: 24,
     minCleanliness,

@@ -24,6 +24,7 @@ import {
   computeUniverseContext,
   scoreAndClassifyCandidate
 } from './strategy-scoring.mjs';
+import { scanIpoUniverse } from './ipo-scanner.mjs';
 
 export { computeChartCleanliness, computeCompositeCleanliness };
 
@@ -1387,6 +1388,7 @@ export function scanDailyStrategiesUniverse({
   instruments = [],
   candlesByKey = new Map(),
   benchmarkCandles = [],
+  historyStartDate = null,
   perStrategyLimit = 18,
   topAllLimit = 24,
   minTurnoverRupees = 20_000_000,
@@ -1464,6 +1466,17 @@ export function scanDailyStrategiesUniverse({
     }
   }
 
+  const ipo = scanIpoUniverse({
+    instruments,
+    candlesByKey,
+    historyStartDate,
+    minTurnoverRupees,
+    minCleanliness,
+    minQuantScore,
+    extraMatches: allMatches,
+    scannedAt
+  });
+
   return {
     scannedAt,
     side: 'BUY_ONLY',
@@ -1476,6 +1489,7 @@ export function scanDailyStrategiesUniverse({
     catalog: BUY_STRATEGY_CATALOG,
     counts,
     topAll,
-    byStrategy
+    byStrategy,
+    ipo
   };
 }
